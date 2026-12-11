@@ -1,0 +1,219 @@
+<!doctype html>
+<!-- PROTOTYPE - throwaway. Combat system and Party control test (Linear JK-6). -->
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>PROTOTYPE - combat system</title>
+    <style>
+      html,
+      body {
+        margin: 0;
+        height: 100%;
+        overflow: hidden;
+        background: #050407;
+        font: 12px/1.3 ui-monospace, Menlo, monospace;
+        color: #e8e2d4;
+      }
+      canvas {
+        display: block;
+        width: 100vw !important;
+        height: 100vh !important;
+      }
+      .box {
+        position: fixed;
+        padding: 6px 9px;
+        background: rgba(0, 0, 0, 0.6);
+        border-radius: 6px;
+        white-space: pre;
+        pointer-events: none;
+      }
+      #topleft {
+        position: fixed;
+        top: 8px;
+        left: 8px;
+        display: flex;
+        flex-direction: column;
+        gap: 6px;
+        align-items: flex-start;
+        pointer-events: none;
+      }
+      #topleft .box {
+        position: static;
+      }
+      #keys {
+        font-size: 10px;
+        opacity: 0.8;
+      }
+      #log {
+        left: 8px;
+        bottom: 64px;
+        max-width: 30vw;
+        white-space: pre-wrap;
+        opacity: 0.85;
+      }
+      .menu {
+        bottom: 64px;
+        min-width: 250px;
+        border: 2px solid currentColor;
+      }
+      #menu0 {
+        left: 33vw;
+        color: #ff6ad8;
+      }
+      #menu1 {
+        right: 8px;
+        bottom: 120px;
+        color: #48e8ff;
+      }
+      .menu b {
+        color: #fff;
+      }
+      #banner {
+        position: fixed;
+        top: 32%;
+        left: 0;
+        right: 0;
+        text-align: center;
+        font-size: 34px;
+        font-weight: bold;
+        letter-spacing: 2px;
+        text-shadow: 0 2px 8px #000, 0 0 30px rgba(255, 180, 80, 0.6);
+        pointer-events: none;
+        white-space: pre;
+      }
+      #flash {
+        position: fixed;
+        inset: 0;
+        background: #fff6e0;
+        opacity: 0;
+        pointer-events: none;
+        mix-blend-mode: screen;
+      }
+      #overlay {
+        position: fixed;
+        inset: 0;
+        pointer-events: none;
+        overflow: hidden;
+      }
+      .ulabel {
+        position: absolute;
+        transform: translate(-50%, -100%);
+        text-align: center;
+        font-size: 11px;
+        text-shadow: 0 1px 2px #000, 0 0 4px #000;
+        white-space: nowrap;
+      }
+      .bar {
+        width: 54px;
+        height: 4px;
+        margin: 1px auto;
+        background: #300;
+        border: 1px solid #000;
+      }
+      .bar i {
+        display: block;
+        height: 100%;
+        background: #7fe060;
+      }
+      .ulabel.dino .bar i {
+        background: #ff7050;
+      }
+      .tag {
+        padding: 0 3px;
+        border-radius: 3px;
+        color: #000;
+        font-weight: bold;
+      }
+      .p0 {
+        background: #ff6ad8;
+      }
+      .p1 {
+        background: #48e8ff;
+      }
+      .num {
+        position: absolute;
+        transform: translate(-50%, -50%);
+        font-weight: bold;
+        font-size: 18px;
+        text-shadow: 0 2px 0 #000, 0 0 6px #000;
+        white-space: nowrap;
+      }
+      .cue {
+        position: absolute;
+        border: 3px solid;
+        border-radius: 50%;
+        transform: translate(-50%, -50%);
+        box-shadow: 0 0 10px currentColor;
+      }
+      .arrow {
+        position: absolute;
+        transform: translate(-50%, -100%);
+        font-size: 22px;
+        text-shadow: 0 0 6px #000;
+      }
+      #pill {
+        position: fixed;
+        bottom: 18px;
+        left: 50%;
+        transform: translateX(-50%);
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        padding: 6px 8px;
+        background: rgba(20, 16, 12, 0.85);
+        border: 1px solid rgba(255, 220, 160, 0.25);
+        border-radius: 999px;
+        box-shadow: 0 4px 18px rgba(0, 0, 0, 0.5);
+        user-select: none;
+      }
+      #pill button {
+        width: 30px;
+        height: 30px;
+        border: 0;
+        border-radius: 50%;
+        background: rgba(255, 220, 160, 0.12);
+        color: inherit;
+        font: inherit;
+        font-size: 16px;
+        cursor: pointer;
+      }
+      #pill button:hover {
+        background: rgba(255, 220, 160, 0.3);
+      }
+      #label {
+        min-width: 330px;
+        text-align: center;
+      }
+      #error {
+        position: fixed;
+        inset: 0;
+        display: none;
+        place-items: center;
+        padding: 40px;
+        color: #ff9b7a;
+        white-space: pre-wrap;
+      }
+    </style>
+  </head>
+  <body>
+    <div id="overlay"></div>
+    <div id="flash"></div>
+    <div id="topleft">
+      <div id="hud" class="box"></div>
+      <div id="keys" class="box"></div>
+      <div id="panel" class="box"></div>
+    </div>
+    <div id="log" class="box"></div>
+    <div id="menu0" class="box menu" style="display: none"></div>
+    <div id="menu1" class="box menu" style="display: none"></div>
+    <div id="banner"></div>
+    <div id="pill">
+      <button id="prev" title="Previous variant">&larr;</button>
+      <span id="label"></span>
+      <button id="next" title="Next variant">&rarr;</button>
+    </div>
+    <div id="error"></div>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
