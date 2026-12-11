@@ -14,6 +14,6 @@ The HD-2D look needs depth of field, bloom, vignette and color grading. We rende
 ## Consequences
 
 - Custom shaders, such as the lit, normal-mapped pixel planes for sprites, are written in TSL, not GLSL. TSL has less documentation and fewer examples. A move back to `WebGLRenderer` means a rewrite of those shaders.
-- The diorama prototype ([JK-5](https://linear.app/justkile/issue/JK-5/hd-2d-look-diorama-with-one-hero-made-in-code), branch `prototype/hd2d-diorama`) confirmed that lit, normal-mapped pixel sprites work in TSL, and that the WebGL2 fallback renders the same look. Sprite shadows need a shadow proxy that faces the sun.
+- The diorama prototype ([JK-5](https://linear.app/justkile/issue/JK-5/hd-2d-look-diorama-with-one-hero-made-in-code), branch `prototype/hd2d-diorama`) confirmed that lit, normal-mapped pixel sprites work in TSL, and that the WebGL2 fallback renders the same look for the two variants checked. The chosen camera was not checked on WebGL2. Sprite shadows need a shadow proxy that faces the sun.
 
 Sources: [JK-2 research](https://github.com/partysalat/cavebar-hunters/blob/research/hd2d-rendering/docs/research/hd2d-rendering.md), decision on [JK-2](https://linear.app/justkile/issue/JK-2/hd-2d-rendering-techniques-in-threejs).
