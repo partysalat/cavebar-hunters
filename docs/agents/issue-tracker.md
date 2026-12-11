@@ -23,9 +23,9 @@ Read the Linear issue by its identifier (for example `ABC-123`). The user normal
 
 Used by `/wayfinder`.
 
-- **Map**: a parent Linear issue. Its description holds the Notes / Decisions-so-far / Fog body.
-- **Child ticket**: a sub-issue of the map. The body holds the question. Add a `Type:` line (`research`/`prototype`/`grilling`/`task`).
-- **Blocking**: use Linear "blocked by" relations. A ticket is unblocked when all blockers are Done.
+- **Map**: a parent Linear issue with the label `wayfinder:map`, in the project. Its description holds the Destination / Notes / Decisions-so-far / Not-yet-specified / Out-of-scope body.
+- **Child ticket**: a sub-issue of the map (`--parent-id <map>`), in the project. The body holds the question. The label `wayfinder:<type>` gives the type (`research`/`prototype`/`grilling`/`task`). Labels replace the full set, so pass only that label.
+- **Blocking**: use Linear relations (`orca linear relation add <ticket> --related <blocker> --type blocked-by`). A ticket is unblocked when all blockers are Done.
 - **Frontier**: list open sub-issues of the map that have no open blockers and no assignee. Lowest identifier wins.
 - **Claim**: assign the issue and set its state to In Progress before any work.
 - **Resolve**: add the answer as a comment, set the state to Done, then append a pointer (gist + link) to the map's Decisions-so-far.
