@@ -42,6 +42,7 @@ import {
   KM_COST,
   ITEMS,
   MAIN_MENU,
+  rushInfo,
   type StarState,
 } from './combat/star';
 import { SLOW_CAP } from './combat/slowmo';
@@ -570,6 +571,29 @@ function handleEvent(e: CombatEvent, units: Unit[]) {
       floatText(unitPos(u, (v?.height ?? 2) + 0.9), e.text, '#f0e0c0', 13);
       break;
     }
+    case 'rush': {
+      // Rush Mode (variant C). PROTOTYPE - throwaway. Activation: punch-in, hit-stop, gold burst.
+      const u = find(e.hero);
+      const v = views.get(e.hero);
+      const p = unitPos(u, 1.1);
+      if (!e.on) {
+        floatText(p.clone().setY((v?.height ?? 2) + 0.9), 'Rush over', '#c0a060', 13);
+        break;
+      }
+      const color = u?.owner != null ? PLAYER_COLOR[u.owner] : '#ffc040';
+      floatText(p.clone().setY((v?.height ?? 2) + 1.1), 'RUSH!', color, 34);
+      burst(p, 40, new THREE.Color(6, 3.6, 0.6), 7, 5);
+      burst(p, 16, new THREE.Color(6, 6, 6), 4, 3);
+      flashAmt = Math.max(flashAmt, 0.35);
+      doPunch(p, 1);
+      shake = Math.max(shake, 0.22);
+      if (params.hitStop) hitStop = Math.max(hitStop, 0.18);
+      if (v) {
+        v.hit = 1.5;
+        v.tint.value.set(2, 1.4, 0.4);
+      }
+      break;
+    }
     case 'wave':
       bannerEl.textContent = e.text;
       bannerT = 1.8;
@@ -587,6 +611,7 @@ function handleEvent(e: CombatEvent, units: Unit[]) {
 const input = new Input();
 type Game = TurnState | RtState | StarState;
 let game: Game;
+const rushLatch = [false, false];
 
 function newGame() {
   for (const v of [...views.values()]) removeView(v);
@@ -606,13 +631,20 @@ function step(dt: number) {
   }
   const ended = game.phase === 'won' || game.phase === 'lost';
   if (input.restartPressed || (ended && input.rPressed)) newGame();
+  // Hit-stop skips rule frames, so a press in that time is lost. Keep Rush presses (variant C) for the
+  // next rule frame: in a busy fight hit-stop is on often. PROTOTYPE - throwaway.
+  input.players.forEach((p, i) => (rushLatch[i] ||= p.pressed.rush));
   if (hitStop > 0) {
     hitStop -= dt;
     return;
   }
   if (game.variant === 'A') updateTurn(game, dt, input.players);
   else if (game.variant === 'B') updateRt(game, dt, input.players);
-  else updateStar(game, dt, input.players);
+  else {
+    input.players.forEach((p, i) => (p.pressed.rush = rushLatch[i]));
+    updateStar(game, dt, input.players);
+  }
+  rushLatch.fill(false);
   for (const e of game.events) handleEvent(e, game.units);
   game.events.length = 0;
 }
@@ -668,7 +700,9 @@ function updatePanel() {
       const [k1, k2] = HEROES[h.def as HeroId].abilities;
       const km = (ab: typeof k1) => `${ab.name} ${KM_COST[ab.name]} MP${h.mp < KM_COST[ab.name] ? ' (no MP)' : ''}`;
       const t = s.units.find((u) => u.id === s.hx[h.id].target);
-      lines.push(`P${p + 1} ${pad(h.name, 8)} target ${t?.name ?? '-'} · KM1 ${km(k1)} · KM2 ${km(k2)}`);
+      const r = rushInfo(s, h.id);
+      const rush = r.on ? `RUSH ${r.left.toFixed(1)} s (free KMs)` : r.ready ? `RUSH READY [${KEYNAMES[p].rush}]` : `Rush ${Math.floor(r.k * 100)}%`;
+      lines.push(`P${p + 1} ${pad(h.name, 8)} target ${t?.name ?? '-'} · KM1 ${km(k1)} · KM2 ${km(k2)} · ${rush}`);
     }
   }
   lines.push('');
@@ -677,7 +711,9 @@ function updatePanel() {
       const hp = `HP ${pad(`${u.hp}/${u.maxHp}`, 8)}`;
       if (game.variant === 'C') {
         const tac = u.owner === null ? TACTIC_NAME[game.hx[u.id].tactic] : 'player';
-        lines.push(`${pad(ownerTag(u), 3)} ${pad(u.name, 8)} ${hp} MP ${pad(`${u.mp}/${u.maxMp}`, 6)} ${u.alive ? tac : 'DOWN'}`);
+        const r = rushInfo(game, u.id);
+        const rush = `Rush ${r.on ? 'ON  ' + bar(r.k, 6) : bar(r.k, 6) + (r.ready ? ' ✦' : '  ')}`;
+        lines.push(`${pad(ownerTag(u), 3)} ${pad(u.name, 8)} ${hp} MP ${pad(`${u.mp}/${u.maxMp}`, 6)} ${rush} ${u.alive ? tac : 'DOWN'}`);
       } else {
         let extra = '';
         if (game.variant === 'A' && u.owner === null) {
@@ -699,8 +735,8 @@ function updatePanel() {
 }
 
 const KEYNAMES = [
-  { ud: 'W/S', lr: 'A/D', ok: 'Space', back: 'Q', wheel: 'E', swap: 'L-Shift', menu: 'Tab' },
-  { ud: 'Up/Down', lr: 'Left/Right', ok: 'Enter', back: 'R-Shift', wheel: '/', swap: '.', menu: "'" },
+  { ud: 'W/S', lr: 'A/D', ok: 'Space', back: 'Q', wheel: 'E', swap: 'L-Shift', menu: 'Tab', rush: 'F' },
+  { ud: 'Up/Down', lr: 'Left/Right', ok: 'Enter', back: 'R-Shift', wheel: '/', swap: '.', menu: "'", rush: '; or RT' },
 ];
 
 function menuLinesA(s: TurnState, p: PlayerIndex): string[] | null {
@@ -790,7 +826,7 @@ function updateMenus() {
 const HINTS: Record<VariantKey, string> = {
   A: 'You lead one Hero. Its menu opens when its gauge fills. AI runs the others. Press ok when the ring closes: bonus hit / block.',
   B: 'Hold ability 1/2 to spend Boost (0.3 s per point), release to fire.',
-  C: 'Attack runs to the target. Killer Moves cost MP. The battle menu has items, tactics and Hero switch.',
+  C: 'Attack runs to the target. Killer Moves cost MP. The battle menu has items, tactics and Hero switch. Full Rush gauge: press Rush for 8 s of Rush Mode.',
 };
 
 function updateHud(fps: number) {
@@ -824,6 +860,14 @@ function domPool(arr: HTMLDivElement[], i: number, cls: string) {
   return arr[i];
 }
 
+// Rush gauge above a Hero (variant C). Full: it pulses. In Rush Mode: it drains. PROTOTYPE - throwaway.
+function rushBar(s: StarState, u: Unit): string {
+  const r = rushInfo(s, u.id);
+  const cls = r.on ? 'rush on' : r.ready ? 'rush ready' : 'rush';
+  const key = r.ready && u.owner !== null ? `<div class="rushkey">RUSH [${KEYNAMES[u.owner].rush}]</div>` : '';
+  return `<div class="bar ${cls}"><i style="width:${Math.round(r.k * 100)}%"></i></div>${key}`;
+}
+
 function updateOverlay(dt: number) {
   for (const u of game.units) {
     const v = views.get(u.id);
@@ -835,7 +879,7 @@ function updateOverlay(dt: number) {
     const extra =
       game.variant === 'C'
         ? u.side === 'hero'
-          ? `<div class="bar mp"><i style="width:${(100 * u.mp) / Math.max(1, u.maxMp)}%"></i></div>`
+          ? `<div class="bar mp"><i style="width:${(100 * u.mp) / Math.max(1, u.maxMp)}%"></i></div>${rushBar(game, u)}`
           : `<div>${weakText(u)}</div>`
         : u.side === 'hero'
           ? `<div>${pips(u.boost, MAX_BOOST)}</div>`
@@ -952,6 +996,12 @@ function syncScene(dt: number, t: number) {
     } else if (u.side === 'dino' && u.status.endsWith('!')) {
       glow = Math.max(glow, 0.3 + 0.3 * Math.sin(t * 20));
       if (v.hit <= 0) v.tint.value.set(1, 0.15, 0.05);
+    } else if (u.side === 'hero' && game.variant === 'C' && rushInfo(game, u.id).on) {
+      // Rush aura: HDR gold emissive so bloom catches it, plus rising sparks. PROTOTYPE - throwaway.
+      glow = Math.max(glow, 0.55 + 0.25 * Math.sin(t * 14));
+      if (v.hit <= 0) v.tint.value.set(1.7, 1.1, 0.25);
+      if (Math.random() < dt * 22)
+        burst(new THREE.Vector3(px + (Math.random() - 0.5) * 0.7, 0.2 + Math.random() * v.height * 0.7, pz), 1, new THREE.Color(5, 3.2, 0.6), 0.6, 3);
     } else if (u.status.startsWith('charging') || u.status.includes('…')) {
       glow = Math.max(glow, 0.3 + 0.2 * Math.sin(t * 16));
       if (v.hit <= 0) v.tint.value.set(1.4, 0.9, 0.2);

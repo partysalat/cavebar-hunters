@@ -4,8 +4,9 @@
 
 import type { PlayerIndex } from './combat/core';
 
-export type Btn = 'a' | 'b' | 'c' | 'swap' | 'menu' | 'up' | 'down' | 'left' | 'right';
-const BTNS: Btn[] = ['a', 'b', 'c', 'swap', 'menu', 'up', 'down', 'left', 'right'];
+// 'rush' is variant C only (Rush Mode). PROTOTYPE - throwaway.
+export type Btn = 'a' | 'b' | 'c' | 'swap' | 'menu' | 'rush' | 'up' | 'down' | 'left' | 'right';
+const BTNS: Btn[] = ['a', 'b', 'c', 'swap', 'menu', 'rush', 'up', 'down', 'left', 'right'];
 
 export interface PlayerInput {
   joined: boolean;
@@ -18,7 +19,7 @@ export interface PlayerInput {
 }
 
 const KEYS: Record<'keys-left' | 'keys-right', Record<string, Btn>> = {
-  'keys-left': { KeyW: 'up', KeyS: 'down', KeyA: 'left', KeyD: 'right', Space: 'a', KeyQ: 'b', KeyE: 'c', ShiftLeft: 'swap', Tab: 'menu' },
+  'keys-left': { KeyW: 'up', KeyS: 'down', KeyA: 'left', KeyD: 'right', Space: 'a', KeyQ: 'b', KeyE: 'c', ShiftLeft: 'swap', Tab: 'menu', KeyF: 'rush' },
   'keys-right': {
     ArrowUp: 'up',
     ArrowDown: 'down',
@@ -29,6 +30,7 @@ const KEYS: Record<'keys-left' | 'keys-right', Record<string, Btn>> = {
     Slash: 'c',
     Period: 'swap',
     Quote: 'menu',
+    Semicolon: 'rush',
   },
 };
 
@@ -45,13 +47,13 @@ export const CONTROLS: Record<'A' | 'B' | 'C', { p1: string; p2: string; pad: st
     pad: 'Pad (P2): stick move · A attack · B ability 1 · X ability 2 · LB/RB swap Hero',
   },
   C: {
-    p1: 'P1: WASD move · Space attack (runs to target) · Q Killer Move 1 · E Killer Move 2 · L-Shift next target · Tab battle menu',
-    p2: "P2: arrows move · Enter attack · R-Shift Killer Move 1 · / Killer Move 2 · . next target · ' (quote) battle menu",
-    pad: 'Pad (P2): stick move · A attack · B Killer Move 1 · X Killer Move 2 · LB/RB next target · Y or Back battle menu',
+    p1: 'P1: WASD move · Space attack (runs to target) · Q Killer Move 1 · E Killer Move 2 · L-Shift next target · Tab battle menu · F Rush',
+    p2: "P2: arrows move · Enter attack · R-Shift Killer Move 1 · / Killer Move 2 · . next target · ' (quote) battle menu · ; Rush",
+    pad: 'Pad (P2): stick move · A attack · B Killer Move 1 · X Killer Move 2 · LB/RB next target · Y or Back battle menu · RT Rush',
   },
 };
 
-const PAD_BTN: Record<number, Btn> = { 0: 'a', 1: 'b', 2: 'c', 3: 'menu', 4: 'swap', 5: 'swap', 8: 'menu', 12: 'up', 13: 'down', 14: 'left', 15: 'right' };
+const PAD_BTN: Record<number, Btn> = { 0: 'a', 1: 'b', 2: 'c', 3: 'menu', 4: 'swap', 5: 'swap', 7: 'rush', 8: 'menu', 12: 'up', 13: 'down', 14: 'left', 15: 'right' };
 
 const blank = (): Record<Btn, boolean> => Object.fromEntries(BTNS.map((b) => [b, false])) as Record<Btn, boolean>;
 const newPlayer = (joined: boolean, device: string): PlayerInput => ({

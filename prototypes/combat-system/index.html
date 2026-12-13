@@ -134,6 +134,33 @@
       .bar.mp i {
         background: #5a9cff;
       }
+      /* Rush gauge (variant C). PROTOTYPE - throwaway. */
+      .bar.rush {
+        background: #221a00;
+      }
+      .bar.rush i {
+        background: #c89a30;
+      }
+      .bar.rush.ready i,
+      .bar.rush.on i {
+        background: #ffd040;
+        box-shadow: 0 0 6px #ffc040;
+      }
+      .bar.rush.ready {
+        animation: rushpulse 0.5s ease-in-out infinite alternate;
+      }
+      @keyframes rushpulse {
+        from {
+          border-color: #000;
+        }
+        to {
+          border-color: #fff4b0;
+        }
+      }
+      .rushkey {
+        color: #ffd040;
+        font-weight: bold;
+      }
       #slow {
         position: fixed;
         top: 10px;

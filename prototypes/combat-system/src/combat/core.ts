@@ -239,7 +239,9 @@ export type CombatEvent =
   | { t: 'ko'; target: string }
   | { t: 'wave'; wave: number; text: string }
   | { t: 'end'; won: boolean }
-  | { t: 'cast'; actor: string; text: string };
+  | { t: 'cast'; actor: string; text: string }
+  // Variant C only: Rush Mode starts (on) or ends (off). PROTOTYPE - throwaway.
+  | { t: 'rush'; hero: string; on: boolean };
 
 export interface Sink {
   events: CombatEvent[];
@@ -290,8 +292,9 @@ export function recoverDino(s: Sink, d: Unit) {
   say(s, `${d.name} recovers its shields.`);
 }
 
-export function hitHero(s: Sink, h: Unit, power: number, blocked: boolean) {
-  if (!h.alive) return;
+// Returns the damage dealt (variant C fills the Rush gauge with it).
+export function hitHero(s: Sink, h: Unit, power: number, blocked: boolean): number {
+  if (!h.alive) return 0;
   let amount = power * (0.9 + Math.random() * 0.2);
   if (blocked) amount *= 0.5;
   if (h.def === 'tank' && h.taunt > 0) amount *= 0.5;
@@ -299,6 +302,7 @@ export function hitHero(s: Sink, h: Unit, power: number, blocked: boolean) {
   h.hp = Math.max(0, h.hp - amount);
   s.events.push({ t: 'damage', target: h.id, amount, weak: false, timed: false, strong: amount >= 20, blocked });
   if (h.hp <= 0) killUnit(s, h);
+  return amount;
 }
 
 export function healHero(s: Sink, h: Unit, power: number) {

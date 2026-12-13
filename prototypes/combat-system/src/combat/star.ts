@@ -4,6 +4,8 @@
 // A battle menu (items, tactics, switch Hero) pauses the fight in single player. In co-op there is
 // no global pause: the menu slows the fight to 25% for at most 3 s of real time (see slowmo.ts).
 // No Break and no Boost. Dino weaknesses are only damage bonuses (no shields).
+// Rush Mode (idea from Star Ocean 4): a gauge per Hero fills from damage dealt and taken. When full,
+// the Hero can enter Rush Mode for a few seconds: faster attacks, more damage, no stagger, free Killer Moves.
 // No three.js imports. The renderer reads StarState and drains `events`.
 
 import {
@@ -45,6 +47,23 @@ export const KM_COST: Record<string, number> = {
   Heal: 12,
 };
 
+// ---------- Rush Mode (Star Ocean 4: The Last Hope). PROTOTYPE - throwaway. ----------
+// Tuned with the headless runs (see README). Change the numbers here.
+export const RUSH = {
+  enabled: true, // headless runs turn it off to compare
+  max: 100,
+  dur: 8, // seconds of Rush Mode; the gauge drains over this time
+  dealGain: 0.2, // gauge per point of damage dealt
+  takeGain: 0.45, // gauge per point of damage taken: faster, so a Hero under pressure can turn the fight
+  dmg: 1.2, // damage multiplier in Rush Mode
+  speed: 0.7, // recovery and attack cast time multiplier (lower = faster attacks)
+  run: 1.2, // run speed multiplier
+};
+// Dino hits stagger a Hero (no actions, small knockback). Rush Mode ignores this.
+const STAGGER = { normal: 0.35, strong: 0.6, push: 0.45 };
+// Dino hit power in C. Raised with Rush, so Rush turns fights instead of making them trivial.
+export const DINO_POWER = { k: 1.15 }; // object, so headless runs can change it
+
 export type Tactic = 'all-out' | 'spread' | 'protect' | 'save' | 'keep-away' | 'heal-focus';
 // Names follow the Star Ocean 2 tactics (fighter list, and Rena's list for the shaman).
 export const TACTIC_NAME: Record<Tactic, string> = {
@@ -80,6 +99,9 @@ interface HeroExt {
   swing: number;
   aiThink: number;
   tactic: Tactic;
+  rush: number; // Rush gauge 0..RUSH.max
+  rushT: number; // seconds left in Rush Mode; 0 = not in Rush Mode
+  stagger: number; // seconds left in a stagger
 }
 interface DinoExt {
   cd: number;
@@ -98,6 +120,7 @@ export interface StarShot {
   type: AbilityDef['type'];
   power: number;
   stun: number;
+  from: string; // Hero that fired it (for the Rush gauge)
 }
 
 export interface StarState extends Sink {
@@ -148,7 +171,7 @@ export function createStar(coop: boolean): StarState {
     u.owner = id === 'tank' ? 0 : null;
     u.boost = 0;
     u.mp = u.maxMp = MAX_MP[id];
-    s.hx[u.id] = { target: null, chase: null, lock: 0, cast: null, swing: 0, aiThink: Math.random(), tactic: START_TACTIC[id] };
+    s.hx[u.id] = { target: null, chase: null, lock: 0, cast: null, swing: 0, aiThink: Math.random(), tactic: START_TACTIC[id], rush: 0, rushT: 0, stagger: 0 };
   }
   if (coop) setCoopC(s, true);
   spawn(s, 0);
@@ -225,9 +248,15 @@ export function updateStar(s: StarState, realDt: number, inputs: PlayerInput[]) 
     if (e.target && !unit(s, e.target)?.alive) e.target = null;
     if (!e.target) e.target = nearestDino(s, h)?.id ?? null;
     if (fighting) {
-      if (h.owner !== null && !s.menus[h.owner]) playerHero(s, h, inputs[h.owner], dt);
-      else if (h.owner === null) aiHero(s, h, dt);
-      stepHero(s, h, dt);
+      stepRush(s, h, dt);
+      // Each player activates Rush only for their own Hero. Rush also ends a stagger.
+      if (h.owner !== null && !s.menus[h.owner] && inputs[h.owner].pressed.rush) activateRush(s, h);
+      if (e.stagger > 0) e.stagger = Math.max(0, e.stagger - dt);
+      else {
+        if (h.owner !== null && !s.menus[h.owner]) playerHero(s, h, inputs[h.owner], dt);
+        else if (h.owner === null) aiHero(s, h, dt);
+        stepHero(s, h, dt);
+      }
     }
     h.ox = h.facing * e.swing * 0.35;
     h.oz = 0;
@@ -244,6 +273,8 @@ function statusOf(s: StarState, u: Unit): string {
   const bits: string[] = [];
   if (u.side === 'hero') {
     const e = s.hx[u.id];
+    if (e.rushT > 0) bits.push(`RUSH ${e.rushT.toFixed(1)}s`);
+    if (e.stagger > 0) bits.push('staggered');
     if (e.cast) bits.push(`${abilityOf(u, e.cast.slot).name}…`);
     if (u.taunt > 0) bits.push(`taunt ${Math.ceil(u.taunt)}s`);
     if (u.owner === null) bits.push(e.tactic);
@@ -369,7 +400,7 @@ function playerHero(s: StarState, h: Unit, inp: PlayerInput, dt: number) {
   const moving = inp.moveX !== 0 || inp.moveZ !== 0;
   if (moving && !e.cast) {
     e.chase = null; // moving cancels the run to the target
-    move(h, inp.moveX * RUN_SPEED * dt, inp.moveZ * RUN_SPEED * dt);
+    move(h, inp.moveX * runSpeed(s, h) * dt, inp.moveZ * runSpeed(s, h) * dt);
     if (inp.moveX !== 0) h.facing = inp.moveX < 0 ? -1 : 1;
   }
   if (inp.pressed.a || (inp.held.a && e.chase === null && e.lock <= 0 && !moving)) e.chase = 0;
@@ -382,7 +413,7 @@ function startKM(s: StarState, h: Unit, slot: 1 | 2): boolean {
   const e = s.hx[h.id];
   if (e.cast) return false;
   const ab = abilityOf(h, slot);
-  if (h.mp < KM_COST[ab.name]) {
+  if (h.mp < kmCost(s, h, ab)) {
     if (h.owner !== null) s.events.push({ t: 'cast', actor: h.id, text: 'no MP' });
     return false;
   }
@@ -400,9 +431,10 @@ function startKM(s: StarState, h: Unit, slot: 1 | 2): boolean {
 function fireKM(s: StarState, h: Unit, slot: 1 | 2) {
   const e = s.hx[h.id];
   const ab = abilityOf(h, slot);
-  h.mp -= KM_COST[ab.name];
+  h.mp -= kmCost(s, h, ab);
   e.chase = null;
-  e.cast = { slot, t: 0, dur: ab.effect === 'heal' ? 0.7 : 0.25, target: e.target };
+  // Rush makes attack casts faster. A Heal keeps its cast time (Rush gives faster attacks, not faster spells).
+  e.cast = { slot, t: 0, dur: ab.effect === 'heal' ? 0.7 : 0.25 * rushK(e, RUSH.speed), target: e.target };
   s.events.push({ t: 'cast', actor: h.id, text: ab.name });
   say(s, `${h.name}${h.owner === null ? ' (AI)' : ''}: ${ab.name}`);
 }
@@ -415,7 +447,7 @@ function stepHero(s: StarState, h: Unit, dt: number) {
     if (e.cast.t >= e.cast.dur) {
       const c = e.cast;
       e.cast = null;
-      e.lock = KM_LOCK;
+      e.lock = KM_LOCK * rushK(e, RUSH.speed);
       e.swing = 1;
       resolveAbility(s, h, abilityOf(h, c.slot), unit(s, c.target), KM_MULT);
     }
@@ -431,25 +463,25 @@ function stepHero(s: StarState, h: Unit, dt: number) {
   const r = reachTo(h, t);
   if (r > ab.range) {
     const d = dist(h, t) || 1;
-    move(h, ((t.x - h.x) / d) * RUN_SPEED * dt, ((t.z - h.z) / d) * RUN_SPEED * dt);
+    move(h, ((t.x - h.x) / d) * runSpeed(s, h) * dt, ((t.z - h.z) / d) * runSpeed(s, h) * dt);
     h.facing = t.x < h.x ? -1 : 1;
     return;
   }
   h.facing = t.x < h.x ? -1 : 1;
   if (e.chase === 0) {
     e.chase = null;
-    e.lock = ab.cooldown;
+    e.lock = ab.cooldown * rushK(e, RUSH.speed);
     e.swing = 1;
     resolveAbility(s, h, ab, t, 1);
   } else fireKM(s, h, e.chase);
 }
 
 function resolveAbility(s: StarState, h: Unit, ab: AbilityDef, target: Unit | undefined, mult: number) {
-  const power = ab.power * mult;
   if (ab.effect === 'heal') {
-    for (const o of aliveHeroes(s.units)) healHero(s, o, power);
+    for (const o of aliveHeroes(s.units)) healHero(s, o, ab.power * mult);
     return;
   }
+  const power = ab.power * mult * rushK(s.hx[h.id], RUSH.dmg); // Rush adds damage, not healing
   if (ab.effect === 'taunt') {
     h.taunt = 5;
     say(s, `${h.name} taunts for 5 s. Dinos go for the Tank.`);
@@ -470,15 +502,19 @@ function resolveAbility(s: StarState, h: Unit, ab: AbilityDef, target: Unit | un
         type: ab.type,
         power,
         stun: ab.stun ? 1.5 : ab.shot === 'trap' && mult > 1 ? 0.6 : 0,
+        from: h.id,
       });
     return;
   }
-  hitStar(s, target, ab.type!, power, 0);
+  hitStar(s, target, ab.type!, power, 0, h.id);
 }
 
-function hitStar(s: StarState, d: Unit, type: AbilityDef['type'], power: number, stun: number) {
+function hitStar(s: StarState, d: Unit, type: AbilityDef['type'], power: number, stun: number, from: string) {
   if (!d.alive) return;
+  const before = d.hp;
   hitDino(s, d, type!, power, false); // no shields in C, so this never Breaks
+  const h = unit(s, from);
+  if (h) gainRush(s, h, (before - d.hp) * RUSH.dealGain);
   const e = s.dx[d.id];
   if (stun > 0 && d.alive) {
     e.stun = Math.max(e.stun, stun);
@@ -493,6 +529,8 @@ function aiHero(s: StarState, h: Unit, dt: number) {
   const tac = e.tactic;
   const hs = aliveHeroes(s.units);
   const hurtMin = Math.min(...hs.map((u) => u.hp / u.maxHp));
+  if (e.rush >= RUSH.max && e.rushT <= 0 && aiWantsRush(s, h, hurtMin)) activateRush(s, h);
+  const rushing = e.rushT > 0;
   // Dodge telegraphed attacks (late, after 40% of the windup).
   for (const dn of aliveDinos(s.units)) {
     const w = s.dx[dn.id].windup;
@@ -526,8 +564,8 @@ function aiHero(s: StarState, h: Unit, dt: number) {
     const weakest = hs.sort((a, b) => a.hp / a.maxHp - b.hp / b.maxHp)[0];
     e.target = nearestDino(s, weakest)?.id ?? e.target;
   } else e.target = nearestDino(s, h)?.id ?? e.target;
-  const useKM = tac !== 'save';
-  const mpOk = (slot: 1 | 2) => h.mp >= KM_COST[abilityOf(h, slot).name];
+  const useKM = tac !== 'save' || rushing; // Killer Moves are free in Rush Mode, so even "save" uses them
+  const mpOk = (slot: 1 | 2) => h.mp >= kmCost(s, h, abilityOf(h, slot));
   // Healing and taunt first.
   if (h.def === 'shaman' && useKM && mpOk(2)) {
     const at = tac === 'heal-focus' ? 0.7 : 0.4;
@@ -536,13 +574,13 @@ function aiHero(s: StarState, h: Unit, dt: number) {
   if (h.def === 'tank' && useKM && h.taunt <= 0 && mpOk(2) && (tac === 'protect' ? hurtMin < 0.85 : hurtMin < 0.4) && startKM(s, h, 2)) return;
   // Attack Killer Moves. All-out spends MP freely; the other tactics keep a reserve.
   // The shaman keeps MP for two Heals.
-  const kmChance = tac === 'all-out' ? 0.2 : tac === 'spread' || tac === 'protect' ? 0.12 : 0.08;
-  const reserve = h.def === 'shaman' ? 2 * KM_COST.Heal : tac === 'all-out' ? 0 : h.maxMp * 0.4;
+  const kmChance = rushing ? 0.45 : tac === 'all-out' ? 0.2 : tac === 'spread' || tac === 'protect' ? 0.12 : 0.08;
+  const reserve = rushing ? -1 : h.def === 'shaman' ? 2 * KM_COST.Heal : tac === 'all-out' ? 0 : h.maxMp * 0.4;
   if (useKM && Math.random() < kmChance) {
     const slots: (1 | 2)[] = h.def === 'tank' ? [1] : h.def === 'shaman' ? [1] : h.def === 'archer' && ds.length >= 2 ? [2, 1] : [1, 2];
     for (const slot of slots) {
       const ab = abilityOf(h, slot);
-      if (h.mp - KM_COST[ab.name] < reserve) continue;
+      if (h.mp - kmCost(s, h, ab) < reserve) continue;
       // Keep-away: only Killer Moves that reach from afar.
       if (tac === 'keep-away' && ab.range < 4) continue;
       if (mpOk(slot) && startKM(s, h, slot)) return;
@@ -552,6 +590,86 @@ function aiHero(s: StarState, h: Unit, dt: number) {
   if (tac === 'keep-away' && !ranged) return;
   if (tac === 'heal-focus' && ranged && near && reachTo(h, near) > abilityOf(h, 0).range) return;
   e.chase = 0;
+}
+
+// ---------- Rush Mode. PROTOTYPE - throwaway. ----------
+
+const rushK = (e: HeroExt, k: number) => (e.rushT > 0 ? k : 1);
+const runSpeed = (s: StarState, h: Unit) => RUN_SPEED * rushK(s.hx[h.id], RUSH.run);
+const kmCost = (s: StarState, h: Unit, ab: AbilityDef) => (s.hx[h.id].rushT > 0 ? 0 : KM_COST[ab.name]);
+
+// For the renderer: gauge 0..1, Rush Mode on, seconds left.
+export function rushInfo(s: StarState, id: string) {
+  const e = s.hx[id];
+  return { k: e ? e.rush / RUSH.max : 0, on: !!e && e.rushT > 0, left: e?.rushT ?? 0, ready: !!e && e.rush >= RUSH.max && e.rushT <= 0 };
+}
+
+function gainRush(s: StarState, h: Unit, amount: number) {
+  const e = s.hx[h.id];
+  if (!RUSH.enabled || !h.alive || e.rushT > 0 || e.rush >= RUSH.max || amount <= 0) return;
+  e.rush = Math.min(RUSH.max, e.rush + amount);
+  if (e.rush >= RUSH.max) {
+    s.events.push({ t: 'cast', actor: h.id, text: 'RUSH READY' });
+    if (h.owner !== null) say(s, `${h.name}: Rush gauge full.`);
+  }
+}
+
+function activateRush(s: StarState, h: Unit) {
+  const e = s.hx[h.id];
+  if (!h.alive || e.rushT > 0 || e.rush < RUSH.max) return;
+  e.rushT = RUSH.dur;
+  e.stagger = 0;
+  s.events.push({ t: 'rush', hero: h.id, on: true });
+  say(s, `${h.name}${h.owner === null ? ' (AI)' : ''} enters RUSH MODE!`);
+}
+
+function stepRush(s: StarState, h: Unit, dt: number) {
+  const e = s.hx[h.id];
+  if (e.rushT <= 0) return;
+  e.rushT = Math.max(0, e.rushT - dt);
+  e.rush = (RUSH.max * e.rushT) / RUSH.dur; // the gauge drains while Rush lasts
+  if (e.rushT > 0) return;
+  e.rush = 0;
+  s.events.push({ t: 'rush', hero: h.id, on: false });
+}
+
+// A Dino hit on a Hero: damage, Rush gauge, and a stagger with knockback unless the Hero is in Rush Mode.
+function heroHit(s: StarState, h: Unit, d: Unit, power: number) {
+  const dmg = hitHero(s, h, power, false);
+  const e = s.hx[h.id];
+  if (!h.alive) {
+    e.rush = e.rushT = 0; // a downed Hero loses its gauge and its Rush Mode
+    return;
+  }
+  gainRush(s, h, dmg * RUSH.takeGain);
+  if (e.rushT > 0) return;
+  e.stagger = Math.max(e.stagger, dmg >= 20 ? STAGGER.strong : STAGGER.normal);
+  e.chase = null;
+  const r = dist(h, d) || 1;
+  move(h, ((h.x - d.x) / r) * STAGGER.push, ((h.z - d.z) / r) * STAGGER.push);
+}
+
+// AI Heroes use Rush when their tactic says so.
+function aiWantsRush(s: StarState, h: Unit, hurtMin: number): boolean {
+  const e = s.hx[h.id];
+  const near = nearestDino(s, h);
+  if (!near) return false;
+  const inFight = reachTo(h, near) < abilityOf(h, 0).range + 1.5;
+  const rex = aliveDinos(s.units).find((d) => d.def === 'rex');
+  const nearRex = !!rex && reachTo(h, rex) < Math.max(abilityOf(h, 0).range, 2) + 2;
+  switch (e.tactic) {
+    case 'all-out':
+    case 'spread':
+      return inFight;
+    case 'save':
+      return nearRex; // hold Rush for the big Dino
+    case 'protect':
+      return hurtMin < 0.6 || nearRex;
+    case 'keep-away':
+      return dist(h, near) < 2.5 || hurtMin < 0.4;
+    case 'heal-focus':
+      return hurtMin < 0.5;
+  }
 }
 
 function move(u: Unit, dx: number, dz: number) {
@@ -576,7 +694,7 @@ function dinoStep(s: StarState, d: Unit, dt: number) {
     if (e.windup.t >= e.windup.atk.windup) {
       const atk = e.windup.atk;
       const c = atk.centered ? d : e.windup;
-      for (const h of aliveHeroes(s.units)) if (dist(h, c) < atk.radius + 0.3) hitHero(s, h, atk.power, false);
+      for (const h of aliveHeroes(s.units)) if (dist(h, c) < atk.radius + 0.3) heroHit(s, h, d, atk.power * DINO_POWER.k);
       e.swing = 1;
       e.windup = null;
       e.cd = 1.3 + Math.random() * 0.9;
@@ -615,7 +733,7 @@ function stepShots(s: StarState, dt: number) {
     const r = dist(p, t);
     const step = 11 * dt;
     if (r <= step + 0.3) {
-      hitStar(s, t, p.type, p.power, p.stun);
+      hitStar(s, t, p.type, p.power, p.stun, p.from);
       return false;
     }
     p.x += ((t.x - p.x) / r) * step;

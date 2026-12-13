@@ -37,6 +37,7 @@ The screen shows the controls of the current variant for P1, P2 and the gamepad.
 | A: order wheel. B: ability 2. C: Killer Move 2 | E | `/` | X |
 | A: switch Hero. B: swap Hero. C: next target | Left Shift | `.` | LB, RB |
 | C: battle menu | Tab | `'` (quote) | Y, Back |
+| C: Rush Mode (gauge full) | F | `;` (semicolon) | RT |
 | Restart | Backspace (any time), R (win/lose screen) | same | Start |
 
 The gamepad Y button is now the battle menu, not swap. Swap in B is on LB and RB.
@@ -71,6 +72,18 @@ Unchanged. Tap ability 1 or 2 to fire. Hold it to spend Boost (1 point per 0.3 s
 - **Battle menu** (Tab): Items (Blueberry +50 HP x4, Blackberry +20 MP x3, shared bag), Tactics (per Hero), Switch Hero, Close. Solo, the menu pauses the fight. In co-op it uses the same 25% slow motion with the 3 s cap as A (project rule: no global pause).
 - **Tactics** (names from Star Ocean 2): Do your best attacks, Spread out and attack, Protect all friends, Save Killer Moves, Stay away from enemies. The Shaman has Focus on healing instead of Protect all friends. Start tactics: Archer best attacks, Tank protect, Trapper spread out, Shaman focus on healing.
 - **No Break, no Boost, no shields.** A weakness only adds +30% damage. Dinos have 1.8× HP (Big Rex 2.6×), less than in B because C has no Break.
+- **Stagger.** A Dino hit staggers the Hero: no actions for 0.35 s (0.6 s on a hit of 20 or more), a small knockback, and the run to the target stops. A cast pauses. Dinos hit 1.15× harder than before the Rush round.
+- **Rush gauge** (idea from Star Ocean 4: The Last Hope). Each Hero has a gauge from 0 to 100. It fills by 0.2 per point of damage the Hero deals and by 0.45 per point of damage the Hero takes. So a Hero under pressure fills it faster.
+- **Rush Mode.** When the gauge is full, press Rush (F, `;` or RT). Rush Mode lasts 8 s and the gauge drains in that time. Effects: attack recovery and attack casts take 0.7× the time, damage ×1.2, run speed ×1.2, no stagger and no knockback, Killer Moves cost no MP. Heals keep their cast time and power. A Hero that goes down loses its gauge.
+- **AI Rush.** AI Heroes use Rush on their own when the gauge is full, by tactic:
+  - Do your best attacks, Spread out and attack: as soon as a Dino is in reach.
+  - Save Killer Moves: only near Big Rex (it holds Rush for the big Dino).
+  - Protect all friends: when a Hero is below 60% HP, or near Big Rex.
+  - Stay away from enemies: when a Dino is very close, or a Hero is below 40% HP.
+  - Focus on healing: when a Hero is below 50% HP (free Heals).
+  - In Rush Mode the AI uses Killer Moves much more often and keeps no MP reserve. "Save Killer Moves" uses them too, because they are free.
+- **Co-op.** Each player activates Rush only for their own Hero. A press during hit-stop is kept for the next rule frame, so it is not lost.
+- **Show.** On activation: "RUSH!" text, a gold spark burst, a camera punch-in, hit-stop (0.18 s), a light screen flash and shake. In Rush Mode the Hero sprite has a pulsing gold emissive aura that bloom catches, and gold sparks rise from it. Each Hero label has a gold Rush bar under the MP bar. A full bar pulses, and for player Heroes it shows the Rush key. The panel shows the gauge per Hero and the seconds left.
 
 ## Rules shared by all variants
 
@@ -90,7 +103,7 @@ Unchanged. Tap ability 1 or 2 to fire. Hold it to spend Boost (1 point per 0.3 s
 - `src/combat/core.ts`: Heroes, Dinos, abilities, damage, shields, Break, Boost. No three.js.
 - `src/combat/turn.ts`: variant A rules (Lead Hero ATB, stances, orders, switch). No three.js.
 - `src/combat/realtime.ts`: variant B rules and AI. No three.js.
-- `src/combat/star.ts`: variant C rules, tactics AI, battle menu. No three.js. New.
+- `src/combat/star.ts`: variant C rules, tactics AI, battle menu, Rush gauge and Rush Mode (`RUSH` holds the tuning numbers), stagger. No three.js.
 - `src/combat/slowmo.ts`: shared slow motion with the 3 s cap per opening. No three.js. New.
 - `src/input.ts`: keyboard and Gamepad API, player join, on-screen controls per variant. No three.js.
 - `src/main.ts`: renderer, sprites, FX, HUD. It reads the rules state and drains `state.events` for FX.
@@ -101,12 +114,43 @@ Unchanged. Tap ability 1 or 2 to fire. Hold it to spend Boost (1 point per 0.3 s
 
 Hit-stop on strong hits and Break, screen shake, damage numbers, hit flash on sprites, a white screen flash and a camera punch-in on Break and on a 3-point Boost, HDR hit sparks and shots that bloom, ground circles for Dino attacks in B and C, a blue tint and a badge during slow motion.
 
-## What changed in this round
+## Rush round (C only)
+
+- C: Rush gauge and Rush Mode, stagger on Dino hits, Dino hits ×1.15.
+- Input: a new `rush` button (F, `;`, gamepad RT). A and B do not read it.
+- `hitHero` in `core.ts` now returns the damage. A and B ignore the value. `CombatEvent` has a new `rush` event that only C sends.
+- A and B: no rule changes.
+
+## What changed in the round before
 
 - A: the player no longer commands all four Heroes. One lead Hero per player, AI stances, an order wheel, a confirmed switch, and slow motion instead of free menu time. ATB is always on; the turn mode and the `&atb` toggle are gone.
 - A: Dinos act 1.6× faster and hit 1.7× harder than in the old A, because three AI Heroes alone won every headless fight. The AI spends at most 1 Boost on a Heal, because boosted Heals out-healed every Dino.
 - C: new.
 - B: no rule changes.
+
+## Findings from the Rush round
+
+Headless runs of `star.ts` (100 fights per row, 60 steps per second, solo unless the row says co-op). "Bot" holds attack, presses each Killer Move at random (1% per step) and presses Rush when the gauge is full. "Lazy bot" is the same, but attacks only every other 3 s. "Idle" presses nothing. "Rush off" turns the gauge off for all Heroes. All rows include the stagger and the 1.15× Dino hits.
+
+| Mode | Won | Lost | Fight time | Player Rushes | AI Rushes | Heroes down at end |
+|-|-|-|-|-|-|-|
+| Bot, Rush | 99 | 1 | 34 s | 1.0 | 0.9 | 0.8 |
+| Bot, never presses Rush (AI Rush on) | 94 | 6 | 38 s | 0 | 1.0 | 1.1 |
+| Bot, Rush off | 83 | 17 | 44 s | 0 | 0 | 2.0 |
+| Co-op bots, Rush | 100 | 0 | 33 s | 1.6 | 0.2 | 0.8 |
+| Lazy bot, Rush | 75 | 25 | 43 s | 1.2 | 0.9 | 1.9 |
+| Lazy bot, Rush off | 19 | 81 | 53 s | 0 | 0 | 3.7 |
+| Idle, Rush | 0 | 100 | 47 s | 0 | 0.4 | 4.0 |
+| Idle, Rush off | 0 | 100 | 46 s | 0 | 0 | 4.0 |
+
+- C still reaches win and lose. An idle player still loses every fight. AI Rush alone does not save the Party.
+- Rush matters. It cuts the fight time by about a quarter and halves the Heroes down. A player gets about one Rush per fight.
+- Rush is a strong comeback tool. A lazy player goes from 19% to 75% wins. Run-to-run noise is about ±7 wins per 100 (the "Rush off" bot row read 70 in one run). If Rush feels too strong in play, lower `RUSH.dmg` or `RUSH.takeGain` first.
+- A strong bot still wins almost every fight, as before. The fight is not trivial for a weaker player: the lazy bot loses a quarter of the fights even with Rush.
+- Free Killer Moves are most of the Rush value. The Tank can chain Heavy Blow about every 0.6 s; in one browser check it landed four Heavy Blows in 2.2 s of game time with no MP spent.
+- The AI fills its gauge more slowly than the player. Ranged Heroes and the healer take few hits, so they reach Rush late. In co-op the two player Heroes take most of the Rushes.
+- Before the stagger and the 1.15× Dino hits, Rush made the bot fights trivial (40 of 40 wins, 0.1 Heroes down). The stagger also gives Rush its "cannot be staggered" value.
+- Hit-stop drops rule frames, so a button press in that time was lost. The Rush press is now kept for the next rule frame. Other buttons in all variants still have this issue.
 
 ## Findings from the build
 
@@ -139,7 +183,18 @@ Headless runs of the rule modules (20 fights per mode, 60 steps per second). "Bo
 - Damage numbers, labels, menus and timing rings are DOM over the canvas, projected with `Vector3.project`. That was faster to build than in-scene text.
 - Slow motion is a time scale in the rule modules, not in the renderer. Sparks, camera and arrows run at full speed, so the scene still feels alive in slow motion.
 
-## Checked
+## Checked in the Rush round
+
+- `npx tsc --noEmit` and `npm run build` pass.
+- C renders on the WebGPU backend in the Orca embedded browser. No console errors.
+- Solo: the gauge fills while P1 holds attack. F starts Rush Mode: "RUSH!", punch-in, gold aura with bloom, gauge drains, status shows the seconds left. Heavy Blow in Rush Mode spends no MP.
+- Co-op: with both gauges full, `;` starts Rush only for the P2 Hero. F then starts it for the P1 Hero.
+- AI Heroes start Rush on their own (the Trapper with "Spread out and attack" chained free Spike Traps).
+- A full fight in the browser reached the win screen, and another reached the lose screen.
+- Not checked: the gamepad RT button, the toned-down aura (the tab closed before the last screenshot), A and B in the browser (no rule changes there).
+- Test pitfall: the Orca tab got no animation frames while the Orca window was not in front. A screenshot woke it for a short time.
+
+## Checked in the round before
 
 - `npx tsc --noEmit` and `npm run build` pass.
 - A, B and C render on the WebGPU backend in the Orca embedded browser (Chromium). No console errors.
