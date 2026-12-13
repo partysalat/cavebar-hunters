@@ -1,4 +1,4 @@
-// PROTOTYPE - throwaway. Combat data and rules shared by both variants (JK-6).
+// PROTOTYPE - throwaway. Combat data and rules shared by all variants (JK-6).
 // No three.js imports here: the renderer reads this state, it does not own it.
 
 export type DamageType = 'pierce' | 'blunt' | 'trap' | 'spirit';
@@ -164,6 +164,8 @@ export interface Unit {
   revealed: DamageType[];
   broken: boolean;
   status: string; // short status text for the HUD
+  mp: number; // variant C only (Killer Moves cost MP); 0 elsewhere
+  maxMp: number;
 }
 
 export const MAX_BOOST = 5;
@@ -193,6 +195,8 @@ export function makeHero(id: HeroId, x: number, z: number): Unit {
     revealed: [],
     broken: false,
     status: '',
+    mp: 0,
+    maxMp: 0,
   };
 }
 
@@ -220,6 +224,8 @@ export function makeDino(kind: DinoKind, id: string, x: number, z: number): Unit
     revealed: [],
     broken: false,
     status: '',
+    mp: 0,
+    maxMp: 0,
   };
 }
 

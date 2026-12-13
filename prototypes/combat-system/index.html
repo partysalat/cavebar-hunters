@@ -131,6 +131,30 @@
       .p1 {
         background: #48e8ff;
       }
+      .bar.mp i {
+        background: #5a9cff;
+      }
+      #slow {
+        position: fixed;
+        top: 10px;
+        left: 50%;
+        transform: translateX(-50%);
+        padding: 4px 14px;
+        border-radius: 999px;
+        background: rgba(30, 60, 120, 0.8);
+        border: 1px solid #8ab8ff;
+        color: #dfeaff;
+        font-size: 14px;
+        font-weight: bold;
+        letter-spacing: 1px;
+        pointer-events: none;
+        display: none;
+      }
+      body.slowmo #flash {
+        opacity: 0.12 !important;
+        background: #3060c0;
+        mix-blend-mode: multiply;
+      }
       .num {
         position: absolute;
         transform: translate(-50%, -50%);
@@ -208,6 +232,7 @@
     <div id="menu0" class="box menu" style="display: none"></div>
     <div id="menu1" class="box menu" style="display: none"></div>
     <div id="banner"></div>
+    <div id="slow"></div>
     <div id="pill">
       <button id="prev" title="Previous variant">&larr;</button>
       <span id="label"></span>

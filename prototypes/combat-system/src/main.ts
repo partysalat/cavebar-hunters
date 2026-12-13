@@ -1,6 +1,6 @@
 // PROTOTYPE - throwaway. Combat system and Party control test for Linear JK-6.
 // Question: which combat system does the slice use, and how does one player control the Party of four?
-// Variants: ?variant=A (turn-based Break and Boost, &atb=1 for ATB gauges) | ?variant=B (real-time brawler).
+// Variants: ?variant=A (Lead Hero ATB, Break and Boost) | ?variant=B (real-time brawler) | ?variant=C (Star Ocean 2).
 // Backend: ?backend=webgl forces the WebGL2 backend.
 // This file is the renderer. Combat rules live in src/combat/ and do not import three.js.
 
@@ -27,10 +27,24 @@ import {
   type SpriteSheet,
 } from './art';
 import { floorTexture, rockTexture, fbm, mulberry32, type EnvTexture } from './env';
-import { Input, CONTROLS_TEXT } from './input';
+import { Input, CONTROLS } from './input';
 import { HEROES, HERO_IDS, DAMAGE_TYPES, MAX_BOOST, type Unit, type CombatEvent, type HeroId, type DinoKind, type PlayerIndex } from './combat/core';
-import { createTurn, updateTurn, setCoopA, timingCue, WIN_EARLY, WIN_LATE, type TurnState } from './combat/turn';
+import { createTurn, updateTurn, setCoopA, timingCue, leadOf, ORDERS, WIN_EARLY, WIN_LATE, type TurnState } from './combat/turn';
 import { createRt, updateRt, setCoopB, dangerZones, cooldowns, type RtState } from './combat/realtime';
+import {
+  createStar,
+  updateStar,
+  setCoopC,
+  dangerZonesC,
+  controlledBy,
+  tacticsFor,
+  TACTIC_NAME,
+  KM_COST,
+  ITEMS,
+  MAIN_MENU,
+  type StarState,
+} from './combat/star';
+import { SLOW_CAP } from './combat/slowmo';
 
 // ---------- Params: variant A look of the diorama + variant C camera ----------
 
@@ -59,16 +73,15 @@ const params = {
   ambient: 0.7,
   hitStop: true,
   shake: 1,
-  atb: false,
 };
 
-type VariantKey = 'A' | 'B';
-const VARIANTS: VariantKey[] = ['A', 'B'];
-const VARIANT_NAMES: Record<VariantKey, string> = { A: 'Turn-based Break + Boost', B: 'Real-time brawler + swap' };
+type VariantKey = 'A' | 'B' | 'C';
+const VARIANTS: VariantKey[] = ['A', 'B', 'C'];
+const VARIANT_NAMES: Record<VariantKey, string> = { A: 'A (Lead Hero ATB)', B: 'B (Brawler)', C: 'C (Star Ocean 2)' };
 
 const url = new URL(location.href);
-let variant: VariantKey = url.searchParams.get('variant') === 'B' ? 'B' : 'A';
-params.atb = url.searchParams.get('atb') === '1';
+const urlVariant = url.searchParams.get('variant');
+let variant: VariantKey = urlVariant === 'B' || urlVariant === 'C' ? urlVariant : 'A';
 const forceWebGL = url.searchParams.get('backend') === 'webgl';
 
 const PLAYER_COLOR = ['#ff6ad8', '#48e8ff'];
@@ -572,7 +585,7 @@ function handleEvent(e: CombatEvent, units: Unit[]) {
 // ---------- Game ----------
 
 const input = new Input();
-type Game = TurnState | RtState;
+type Game = TurnState | RtState | StarState;
 let game: Game;
 
 function newGame() {
@@ -581,13 +594,14 @@ function newGame() {
   nums.length = 0;
   bannerEl.textContent = '';
   const coop = input.players[1].joined;
-  game = variant === 'A' ? createTurn(params.atb, coop) : createRt(coop);
+  game = variant === 'A' ? createTurn(coop) : variant === 'B' ? createRt(coop) : createStar(coop);
 }
 
 function step(dt: number) {
   if (input.joinedNow !== null) {
     if (game.variant === 'A') setCoopA(game, true);
-    else setCoopB(game, true);
+    else if (game.variant === 'B') setCoopB(game, true);
+    else setCoopC(game, true);
     floatText(new THREE.Vector3(0, 2, 0), 'P2 joined', PLAYER_COLOR[1], 26);
   }
   const ended = game.phase === 'won' || game.phase === 'lost';
@@ -597,7 +611,8 @@ function step(dt: number) {
     return;
   }
   if (game.variant === 'A') updateTurn(game, dt, input.players);
-  else updateRt(game, dt, input.players);
+  else if (game.variant === 'B') updateRt(game, dt, input.players);
+  else updateStar(game, dt, input.players);
   for (const e of game.events) handleEvent(e, game.units);
   game.events.length = 0;
 }
@@ -610,6 +625,7 @@ const panelEl = document.getElementById('panel')!;
 const logEl = document.getElementById('log')!;
 const menuEls = [document.getElementById('menu0')!, document.getElementById('menu1')!];
 const labelEl = document.getElementById('label')!;
+const slowEl = document.getElementById('slow')!;
 let backendName = '?';
 
 const pips = (n: number, max: number, on = '●', off = '○') => on.repeat(Math.max(0, Math.floor(n))) + off.repeat(Math.max(0, max - Math.floor(n)));
@@ -618,21 +634,23 @@ const pad = (s: string, n: number) => (s + ' '.repeat(n)).slice(0, n);
 const weakText = (u: Unit) => DAMAGE_TYPES.filter((t) => u.weak.includes(t) && u.revealed.includes(t)).join(' ') + (u.weak.some((t) => !u.revealed.includes(t)) ? ' ?' : '');
 const ownerTag = (u: Unit) => (u.owner === null ? 'AI' : `P${u.owner + 1}`);
 
+function slowText(): string {
+  if (game.variant === 'B') return '';
+  const sm = game.slow;
+  if (sm.paused) return 'PAUSED (battle menu)';
+  if (sm.scale < 1) return `SLOW MOTION ${Math.round(sm.scale * 100)}% · ${sm.remaining.toFixed(1)} of ${SLOW_CAP} s left`;
+  if (sm.open[0] || sm.open[1]) return 'menu open · full speed';
+  return '';
+}
+
 function updatePanel() {
   const lines: string[] = [];
   if (game.variant === 'A') {
     const s = game;
-    if (s.atb) {
-      lines.push(`ATB (active) · wave ${s.wave + 1}`);
-      for (const u of s.units.filter((x) => x.alive))
-        lines.push(`${pad(u.name, 8)} ${u.side === 'dino' && u.broken ? 'BROKEN    ' : bar(s.gauges[u.id] ?? 0)} ${u.status}`);
-    } else {
-      const cur = s.current ? s.units.find((u) => u.id === s.current)?.name : '-';
-      const next = s.queue.map((id) => s.units.find((u) => u.id === id)).filter((u) => u?.alive).map((u) => u!.name);
-      lines.push(`Round ${s.round} · wave ${s.wave + 1}`);
-      lines.push(`Turn: [${cur}]  next: ${next.join(' > ') || '(new round)'}`);
-    }
-  } else {
+    lines.push(`Lead Hero ATB · wave ${s.wave + 1}`);
+    for (const u of s.units.filter((x) => x.alive))
+      lines.push(`${pad(u.name, 8)} ${u.side === 'dino' && u.broken ? 'BROKEN    ' : bar(s.gauges[u.id] ?? 0)} ${u.status}`);
+  } else if (game.variant === 'B') {
     const s = game;
     lines.push(`Real time · wave ${s.wave + 1}`);
     for (const u of s.units.filter((x) => x.side === 'hero' && x.owner !== null)) {
@@ -641,58 +659,150 @@ function updatePanel() {
       const slot = (i: number, name: string) => `${name} ${cd[i] <= 0 ? 'ready' : bar(1 - cd[i], 5)}`;
       lines.push(`P${u.owner! + 1} ${pad(u.name, 8)} ${slot(1, def.abilities[0].name)} · ${slot(2, def.abilities[1].name)} ${u.status}`);
     }
+  } else {
+    const s = game;
+    lines.push(`Star Ocean 2 · wave ${s.wave + 1} · bag: Blueberry x${s.bag.blueberry}, Blackberry x${s.bag.blackberry}`);
+    for (const p of [0, 1] as PlayerIndex[]) {
+      const h = controlledBy(s, p);
+      if (!h) continue;
+      const [k1, k2] = HEROES[h.def as HeroId].abilities;
+      const km = (ab: typeof k1) => `${ab.name} ${KM_COST[ab.name]} MP${h.mp < KM_COST[ab.name] ? ' (no MP)' : ''}`;
+      const t = s.units.find((u) => u.id === s.hx[h.id].target);
+      lines.push(`P${p + 1} ${pad(h.name, 8)} target ${t?.name ?? '-'} · KM1 ${km(k1)} · KM2 ${km(k2)}`);
+    }
   }
   lines.push('');
   for (const u of game.units) {
-    if (u.side === 'hero')
-      lines.push(`${pad(ownerTag(u), 3)} ${pad(u.name, 8)} HP ${pad(`${u.hp}/${u.maxHp}`, 8)} Boost ${pips(u.boost, MAX_BOOST)} ${u.alive ? '' : 'DOWN'}`);
+    if (u.side === 'hero') {
+      const hp = `HP ${pad(`${u.hp}/${u.maxHp}`, 8)}`;
+      if (game.variant === 'C') {
+        const tac = u.owner === null ? TACTIC_NAME[game.hx[u.id].tactic] : 'player';
+        lines.push(`${pad(ownerTag(u), 3)} ${pad(u.name, 8)} ${hp} MP ${pad(`${u.mp}/${u.maxMp}`, 6)} ${u.alive ? tac : 'DOWN'}`);
+      } else {
+        let extra = '';
+        if (game.variant === 'A' && u.owner === null) {
+          const o = game.orders[u.id];
+          extra = `${game.stances[u.id]}${o ? ` · order: ${o.label}` : ''}`;
+        }
+        lines.push(`${pad(ownerTag(u), 3)} ${pad(u.name, 8)} ${hp} Boost ${pips(u.boost, MAX_BOOST)} ${u.alive ? extra : 'DOWN'}`);
+      }
+    } else if (game.variant === 'C') lines.push(`    ${pad(u.name, 8)} HP ${pad(`${u.hp}/${u.maxHp}`, 8)} weak: ${weakText(u)}`);
     else
       lines.push(`    ${pad(u.name, 8)} HP ${pad(`${u.hp}/${u.maxHp}`, 8)} Shield ${pips(u.shields, u.maxShields, '◆', '◇')} weak: ${weakText(u)} ${u.broken ? 'BROKEN' : ''}`);
   }
   panelEl.textContent = lines.join('\n');
   logEl.textContent = game.log.slice(-7).join('\n');
+  const st = slowText();
+  slowEl.textContent = st;
+  slowEl.style.display = st ? 'block' : 'none';
+  document.body.classList.toggle('slowmo', game.variant !== 'B' && game.slow.scale < 1);
+}
+
+const KEYNAMES = [
+  { ud: 'W/S', lr: 'A/D', ok: 'Space', back: 'Q', wheel: 'E', swap: 'L-Shift', menu: 'Tab' },
+  { ud: 'Up/Down', lr: 'Left/Right', ok: 'Enter', back: 'R-Shift', wheel: '/', swap: '.', menu: "'" },
+];
+
+function menuLinesA(s: TurnState, p: PlayerIndex): string[] | null {
+  const keys = KEYNAMES[p];
+  const name = (id: string | null) => s.units.find((u) => u.id === id)?.name ?? '-';
+  if (s.switches[p] !== null) {
+    const lead = leadOf(s, p);
+    return [
+      `P${p + 1} · <b>Switch lead Hero?</b>`,
+      `  from ${lead?.name ?? '-'} to <b>&lt; ${name(s.switches[p])} &gt;</b>`,
+      `[${keys.lr}] pick [${keys.ok}] switch [${keys.back}] cancel`,
+    ];
+  }
+  const w = s.wheels[p];
+  if (w) {
+    const h = s.units.find((u) => u.id === w.hero)!;
+    const orders = ORDERS[h.def as HeroId];
+    const lines = [`P${p + 1} · Order wheel: <b>&lt; ${h.name} &gt;</b> (${s.stances[h.id]})`];
+    orders.forEach((o, i) => lines.push(`${i === w.option ? '<b>&gt;</b>' : ' '} ${o.label}`));
+    lines.push(`${w.option === orders.length ? '<b>&gt;</b>' : ' '} Stance: ${s.stances[h.id]} (ok = next stance)`);
+    const pending = s.orders[h.id];
+    lines.push(`  pending: ${pending ? pending.label : '-'}`);
+    lines.push(`[${keys.lr}] Hero [${keys.ud}] pick [${keys.ok}] give [${keys.back}] close`);
+    return lines;
+  }
+  const m = s.menus[p];
+  if (!m) return null;
+  const h = s.units.find((u) => u.id === m.hero)!;
+  const def = HEROES[h.def as HeroId];
+  const lines = [`P${p + 1} · <b>${def.name}</b> (lead)  Boost ${pips(h.boost, MAX_BOOST)}`];
+  if (m.stage === 'ability') {
+    def.abilities.forEach((ab, i) => {
+      const what = ab.effect === 'attack' ? `${ab.type}, ${ab.target === 'one' ? '1 Dino' : 'all Dinos'}${ab.stun ? ', delays' : ''}` : ab.effect === 'heal' ? 'heal all' : 'Dinos hit Tank, half dmg';
+      lines.push(`${i === m.ability ? '<b>&gt;</b>' : ' '} ${pad(ab.name, 12)} ${what}`);
+    });
+    const ab = def.abilities[m.ability];
+    lines.push(`  spend Boost: <b>${m.boost}</b> ${m.boost ? `(${ab.effect === 'attack' && ab.target === 'one' ? `+${m.boost} hits` : 'more power'})` : ''}`);
+    lines.push(`[${keys.ud}] pick [${keys.lr}] Boost [${keys.ok}] ok`);
+    lines.push(`[${keys.wheel}] order wheel [${keys.swap}] switch Hero`);
+  } else {
+    const ts = s.units.filter((u) => u.side === 'dino' && u.alive);
+    lines.push(`Target: <b>${ts[m.target]?.name ?? '-'}</b>`);
+    lines.push(`[${keys.lr}] target [${keys.ok}] ok [${keys.back}] back`);
+  }
+  return lines;
+}
+
+function menuLinesC(s: StarState, p: PlayerIndex): string[] | null {
+  const m = s.menus[p];
+  if (!m) return null;
+  const keys = KEYNAMES[p];
+  const h = s.units.find((u) => u.id === m.hero);
+  const lines = [`P${p + 1} · <b>Battle menu</b> ${s.slow.paused ? '(paused)' : ''}`];
+  if (m.stage === 'main') {
+    MAIN_MENU.forEach((o, i) => lines.push(`${i === m.idx ? '<b>&gt;</b>' : ' '} ${o}`));
+    lines.push(`[${keys.ud}] pick [${keys.ok}] ok [${keys.back}/${keys.menu}] close`);
+  } else if (m.stage === 'items') {
+    lines.push(`Use on: <b>&lt; ${h?.name ?? '-'} &gt;</b> HP ${h?.hp}/${h?.maxHp} MP ${h?.mp}/${h?.maxMp}`);
+    ITEMS.forEach((it, i) => lines.push(`${i === m.idx ? '<b>&gt;</b>' : ' '} ${pad(it.name, 11)} x${s.bag[it.id]}  ${it.text}`));
+    lines.push(`[${keys.lr}] Hero [${keys.ud}] item [${keys.ok}] use [${keys.back}] back`);
+  } else if (m.stage === 'tactics') {
+    const list = tacticsFor(h!.def as HeroId);
+    const cur = s.hx[h!.id].tactic;
+    lines.push(`Tactics for: <b>&lt; ${h?.name} &gt;</b>${h?.owner !== null ? ' (player now; used when AI)' : ''}`);
+    list.forEach((t, i) => lines.push(`${i === m.idx ? '<b>&gt;</b>' : ' '} ${t === cur ? '●' : '○'} ${TACTIC_NAME[t]}`));
+    lines.push(`[${keys.lr}] Hero [${keys.ud}] pick [${keys.ok}] set [${keys.back}] back`);
+  } else {
+    lines.push(`Switch to: <b>&lt; ${h?.name ?? '-'} &gt;</b>`);
+    lines.push(`[${keys.lr}] pick [${keys.ok}] switch [${keys.back}] back`);
+  }
+  return lines;
 }
 
 function updateMenus() {
   for (const p of [0, 1] as PlayerIndex[]) {
     const el = menuEls[p];
-    const m = game.variant === 'A' ? game.menus[p] : null;
-    if (!m || game.variant !== 'A') {
+    const lines = game.variant === 'A' ? menuLinesA(game, p) : game.variant === 'C' ? menuLinesC(game, p) : null;
+    if (!lines) {
       el.style.display = 'none';
       continue;
-    }
-    const h = game.units.find((u) => u.id === m.hero)!;
-    const def = HEROES[h.def as HeroId];
-    const keys = p === 0 ? { ud: 'W/S', lr: 'A/D', ok: 'Space', back: 'Q', swap: 'L-Shift' } : { ud: 'Up/Down', lr: 'Left/Right', ok: 'Enter', back: 'R-Shift', swap: '.' };
-    const lines = [`P${p + 1} · <b>${def.name}</b>  Boost ${pips(h.boost, MAX_BOOST)}`];
-    if (m.stage === 'ability') {
-      def.abilities.forEach((ab, i) => {
-        const what = ab.effect === 'attack' ? `${ab.type}, ${ab.target === 'one' ? '1 Dino' : 'all Dinos'}${ab.stun ? ', delays' : ''}` : ab.effect === 'heal' ? 'heal all' : 'Dinos hit Tank, half dmg';
-        lines.push(`${i === m.ability ? '<b>&gt;</b>' : ' '} ${pad(ab.name, 12)} ${what}`);
-      });
-      const ab = def.abilities[m.ability];
-      lines.push(`  spend Boost: <b>${m.boost}</b> ${m.boost ? `(${ab.effect === 'attack' && ab.target === 'one' ? `+${m.boost} hits` : 'more power'})` : ''}`);
-      lines.push(`[${keys.ud}] pick [${keys.lr}] boost [${keys.ok}] ok${game.atb ? ` [${keys.swap}] other Hero` : ''}`);
-    } else {
-      const ts = game.units.filter((u) => u.side === 'dino' && u.alive);
-      lines.push(`Target: <b>${ts[m.target]?.name ?? '-'}</b>`);
-      lines.push(`[${keys.lr}] target [${keys.ok}] ok [${keys.back}] back`);
     }
     el.innerHTML = lines.join('\n');
     el.style.display = 'block';
   }
 }
 
+const HINTS: Record<VariantKey, string> = {
+  A: 'You lead one Hero. Its menu opens when its gauge fills. AI runs the others. Press ok when the ring closes: bonus hit / block.',
+  B: 'Hold ability 1/2 to spend Boost (0.3 s per point), release to fire.',
+  C: 'Attack runs to the target. Killer Moves cost MP. The battle menu has items, tactics and Hero switch.',
+};
+
 function updateHud(fps: number) {
   const p2 = input.players[1];
   const lines = [
     `PROTOTYPE - throwaway (JK-6) · ${fps.toFixed(0)} fps · ${backendName}`,
     p2.joined ? `P2 joined (${p2.device})` : 'P2: press Enter or any gamepad button to join',
+    HINTS[variant],
   ];
-  if (variant === 'A') lines.push('Press confirm when the ring closes: bonus hit / block.');
-  else lines.push('Hold ability 1/2 to spend Boost (0.3 s per point), release to fire.');
   hudEl.textContent = lines.join('\n');
-  keysEl.textContent = [CONTROLS_TEXT.p1, CONTROLS_TEXT.p2, CONTROLS_TEXT.pad, 'Backspace: restart · pill bar: switch variant'].join('\n');
+  const c = CONTROLS[variant];
+  keysEl.textContent = [c.p1, c.p2, c.pad, 'Backspace: restart · Start (pad): restart · pill bar: switch variant'].join('\n');
 }
 
 // Labels, timing cues and target arrows follow units on screen.
@@ -723,9 +833,13 @@ function updateOverlay(dt: number) {
     v.label.style.top = `${s.y}px`;
     const own = u.side === 'hero' && u.owner !== null ? ` <span class="tag p${u.owner}">P${u.owner + 1}</span>` : '';
     const extra =
-      u.side === 'hero'
-        ? `<div>${pips(u.boost, MAX_BOOST)}</div>`
-        : `<div>${pips(u.shields, u.maxShields, '◆', '◇')} ${weakText(u)}</div>`;
+      game.variant === 'C'
+        ? u.side === 'hero'
+          ? `<div class="bar mp"><i style="width:${(100 * u.mp) / Math.max(1, u.maxMp)}%"></i></div>`
+          : `<div>${weakText(u)}</div>`
+        : u.side === 'hero'
+          ? `<div>${pips(u.boost, MAX_BOOST)}</div>`
+          : `<div>${pips(u.shields, u.maxShields, '◆', '◇')} ${weakText(u)}</div>`;
     const html = `<div>${u.name}${own}</div><div class="bar"><i style="width:${(100 * u.hp) / u.maxHp}%"></i></div>${extra}<div>${u.status}</div>`;
     if (html !== v.labelHtml) {
       v.label.innerHTML = html;
@@ -755,34 +869,37 @@ function updateOverlay(dt: number) {
     }
   }
   for (let i = ci; i < cueEls.length; i++) cueEls[i].style.display = 'none';
-  // Target arrows for open menus.
+  // Arrows over units: open menus (A, C) and the current target of each player (C).
   let ai = 0;
+  const rt = performance.now() / 1000; // real time, so arrows bob at full speed in slow motion
+  const arrow = (id: string | null | undefined, text: string, p: PlayerIndex, up = 1.1) => {
+    const u = game.units.find((x) => x.id === id);
+    const v = u && views.get(u.id);
+    if (!u || !v) return;
+    const s = toScreen(unitPos(u, v.height + up));
+    const el = domPool(arrowEls, ai++, 'arrow');
+    el.textContent = text;
+    el.style.color = PLAYER_COLOR[p];
+    el.style.left = `${s.x}px`;
+    el.style.top = `${s.y + Math.sin(rt * 9 + p) * 4}px`;
+  };
   if (game.variant === 'A') {
+    const g = game;
     for (const p of [0, 1] as PlayerIndex[]) {
-      const m = game.menus[p];
+      if (g.switches[p] !== null) arrow(g.switches[p], `P${p + 1} switch? ▼`, p);
+      else if (g.wheels[p]) arrow(g.wheels[p]!.hero, `P${p + 1} order ▼`, p);
+      const m = g.menus[p];
       if (!m) continue;
-      const heroV = views.get(m.hero);
-      const hero = game.units.find((u) => u.id === m.hero);
-      if (heroV && hero) {
-        const s = toScreen(unitPos(hero, heroV.height + 1.1));
-        const el = domPool(arrowEls, ai++, 'arrow');
-        el.textContent = '▼';
-        el.style.color = PLAYER_COLOR[p];
-        el.style.left = `${s.x}px`;
-        el.style.top = `${s.y + Math.sin(game.time * 8) * 4}px`;
-      }
-      if (m.stage === 'target') {
-        const t = game.units.filter((u) => u.side === 'dino' && u.alive)[m.target];
-        const tv = t && views.get(t.id);
-        if (t && tv) {
-          const s = toScreen(unitPos(t, tv.height + 1));
-          const el = domPool(arrowEls, ai++, 'arrow');
-          el.textContent = `P${p + 1} ▼`;
-          el.style.color = PLAYER_COLOR[p];
-          el.style.left = `${s.x}px`;
-          el.style.top = `${s.y + Math.sin(game.time * 10) * 5}px`;
-        }
-      }
+      arrow(m.hero, '▼', p, 1.5);
+      if (m.stage === 'target') arrow(g.units.filter((u) => u.side === 'dino' && u.alive)[m.target]?.id, `P${p + 1} ▼`, p, 1);
+    }
+  } else if (game.variant === 'C') {
+    const g = game;
+    for (const p of [0, 1] as PlayerIndex[]) {
+      const h = controlledBy(g, p);
+      if (h && g.phase === 'fight') arrow(g.hx[h.id].target, `P${p + 1} ▼`, p, 1 + p * 0.5);
+      const m = g.menus[p];
+      if (m && m.stage !== 'main') arrow(m.hero, `P${p + 1} ${m.stage === 'switch' ? 'switch?' : m.stage} ▼`, p, 1.5);
     }
   }
   for (let i = ai; i < arrowEls.length; i++) arrowEls[i].style.display = 'none';
@@ -835,7 +952,7 @@ function syncScene(dt: number, t: number) {
     } else if (u.side === 'dino' && u.status.endsWith('!')) {
       glow = Math.max(glow, 0.3 + 0.3 * Math.sin(t * 20));
       if (v.hit <= 0) v.tint.value.set(1, 0.15, 0.05);
-    } else if (u.status.startsWith('charging')) {
+    } else if (u.status.startsWith('charging') || u.status.includes('…')) {
       glow = Math.max(glow, 0.3 + 0.2 * Math.sin(t * 16));
       if (v.hit <= 0) v.tint.value.set(1.4, 0.9, 0.2);
     } else if (v.hit <= 0) v.tint.value.set(1, 1, 1);
@@ -872,7 +989,7 @@ function syncScene(dt: number, t: number) {
       if (sh.kind === 'trap' || sh.kind === 'bola') m.position.y += Math.sin(k * Math.PI) * 1.2;
       (m.material as THREE.MeshBasicNodeMaterial).color.copy(SHOT_COLOR[sh.kind]);
     }
-  } else if (game.variant === 'B') {
+  } else if (game.variant === 'B' || game.variant === 'C') {
     for (const p of game.projectiles) {
       if (p.delay > 0) continue;
       const m = shotPool.get();
@@ -884,8 +1001,8 @@ function syncScene(dt: number, t: number) {
   zonePool.begin();
   zoneFillPool.begin();
   trapPool.begin();
-  if (game.variant === 'B') {
-    for (const z of dangerZones(game)) {
+  if (game.variant !== 'A') {
+    for (const z of game.variant === 'B' ? dangerZones(game) : dangerZonesC(game)) {
       const a = zonePool.get();
       a.position.set(z.x, 0.04, z.z);
       a.scale.setScalar(z.r);
@@ -893,10 +1010,11 @@ function syncScene(dt: number, t: number) {
       b.position.set(z.x, 0.05, z.z);
       b.scale.setScalar(Math.max(0.01, z.r * Math.min(1, z.k)));
     }
-    for (const tr of game.traps) {
-      const m = trapPool.get();
-      m.position.set(tr.x, 0.12, tr.z);
-    }
+    if (game.variant === 'B')
+      for (const tr of game.traps) {
+        const m = trapPool.get();
+        m.position.set(tr.x, 0.12, tr.z);
+      }
   }
   zonePool.end();
   zoneFillPool.end();
@@ -925,9 +1043,9 @@ function syncScene(dt: number, t: number) {
   torchLight.intensity = params.torch * flicker;
   flameGlow.value = 4 + 2 * flicker;
 
-  // Camera: one shared camera. A frames the arena. B follows the player-owned Heroes.
+  // Camera: one shared camera. A frames the arena. B and C follow the player-owned Heroes.
   let want = new THREE.Vector3(0, 1, 0.3);
-  if (game.variant === 'B') {
+  if (game.variant !== 'A') {
     // Owned Heroes count three times, so the camera leans toward the players but keeps the fight in view.
     const c = new THREE.Vector3();
     let w = 0;
@@ -961,7 +1079,7 @@ function syncScene(dt: number, t: number) {
   camera.updateProjectionMatrix();
   const forward = camera.getWorldDirection(new THREE.Vector3());
   let focusAt = camTarget.clone();
-  if (game.variant === 'B') {
+  if (game.variant !== 'A') {
     const p1 = game.units.find((u) => u.owner === 0);
     if (p1) focusAt = new THREE.Vector3(p1.x, 1, p1.z);
   }
@@ -1015,15 +1133,6 @@ const gui = new GUI({ title: 'Tweaks (read off numbers)' });
 const onChange = () => applyParams();
 {
   const f = gui.addFolder('Combat');
-  f.add(params, 'atb')
-    .name('ATB gauges (variant A)')
-    .onChange(() => {
-      if (params.atb) url.searchParams.set('atb', '1');
-      else url.searchParams.delete('atb');
-      history.replaceState(null, '', url);
-      if (variant === 'A') newGame();
-      setLabel();
-    });
   f.add(params, 'hitStop').name('hit-stop');
   f.add(params, 'shake', 0, 3, 0.1).name('screen shake');
 }
@@ -1073,8 +1182,8 @@ gui.add({ log: () => console.log(JSON.stringify(params, null, 2)) }, 'log').name
 gui.close();
 
 function setLabel() {
-  const extra = variant === 'A' ? (params.atb ? ' (ATB)' : ' (turns)') : '';
-  labelEl.textContent = `${variant}: ${VARIANT_NAMES[variant]}${extra} · ${backendName}`;
+  labelEl.textContent = `${VARIANT_NAMES[variant]} · ${backendName}`;
+  updateHud(0);
 }
 function setVariant(v: VariantKey) {
   variant = v;

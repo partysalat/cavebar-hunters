@@ -4,8 +4,8 @@
 
 import type { PlayerIndex } from './combat/core';
 
-export type Btn = 'a' | 'b' | 'c' | 'swap' | 'up' | 'down' | 'left' | 'right';
-const BTNS: Btn[] = ['a', 'b', 'c', 'swap', 'up', 'down', 'left', 'right'];
+export type Btn = 'a' | 'b' | 'c' | 'swap' | 'menu' | 'up' | 'down' | 'left' | 'right';
+const BTNS: Btn[] = ['a', 'b', 'c', 'swap', 'menu', 'up', 'down', 'left', 'right'];
 
 export interface PlayerInput {
   joined: boolean;
@@ -18,7 +18,7 @@ export interface PlayerInput {
 }
 
 const KEYS: Record<'keys-left' | 'keys-right', Record<string, Btn>> = {
-  'keys-left': { KeyW: 'up', KeyS: 'down', KeyA: 'left', KeyD: 'right', Space: 'a', KeyQ: 'b', KeyE: 'c', ShiftLeft: 'swap' },
+  'keys-left': { KeyW: 'up', KeyS: 'down', KeyA: 'left', KeyD: 'right', Space: 'a', KeyQ: 'b', KeyE: 'c', ShiftLeft: 'swap', Tab: 'menu' },
   'keys-right': {
     ArrowUp: 'up',
     ArrowDown: 'down',
@@ -28,16 +28,30 @@ const KEYS: Record<'keys-left' | 'keys-right', Record<string, Btn>> = {
     ShiftRight: 'b',
     Slash: 'c',
     Period: 'swap',
+    Quote: 'menu',
   },
 };
 
-export const CONTROLS_TEXT = {
-  p1: 'P1 keys: WASD move · Space confirm/attack/timed · Q back/ability 1 · E ability 2 · L-Shift swap',
-  p2: 'P2 keys: arrows move · Enter join/confirm/attack/timed · R-Shift back/ability 1 · / ability 2 · . swap',
-  pad: 'Gamepad (joins as P2 on any button): stick/d-pad move · A confirm/attack · B back/ability 1 · X ability 2 · Y/LB/RB swap · Start restart',
+// On-screen controls per variant. The renderer shows the lines of the current variant.
+export const CONTROLS: Record<'A' | 'B' | 'C', { p1: string; p2: string; pad: string }> = {
+  A: {
+    p1: 'P1: W/S pick · A/D Boost or target · Space ok, timed press · Q back · E order wheel · L-Shift switch Hero',
+    p2: 'P2: Up/Down pick · Left/Right Boost or target · Enter ok, timed press · R-Shift back · / order wheel · . switch Hero',
+    pad: 'Pad (P2): d-pad pick · A ok, timed press · B back · X order wheel · LB/RB switch Hero',
+  },
+  B: {
+    p1: 'P1: WASD move · Space attack · Q ability 1 (hold: Boost) · E ability 2 (hold: Boost) · L-Shift swap Hero',
+    p2: 'P2: arrows move · Enter attack · R-Shift ability 1 · / ability 2 · . swap Hero',
+    pad: 'Pad (P2): stick move · A attack · B ability 1 · X ability 2 · LB/RB swap Hero',
+  },
+  C: {
+    p1: 'P1: WASD move · Space attack (runs to target) · Q Killer Move 1 · E Killer Move 2 · L-Shift next target · Tab battle menu',
+    p2: "P2: arrows move · Enter attack · R-Shift Killer Move 1 · / Killer Move 2 · . next target · ' (quote) battle menu",
+    pad: 'Pad (P2): stick move · A attack · B Killer Move 1 · X Killer Move 2 · LB/RB next target · Y or Back battle menu',
+  },
 };
 
-const PAD_BTN: Record<number, Btn> = { 0: 'a', 1: 'b', 2: 'c', 3: 'swap', 4: 'swap', 5: 'swap', 12: 'up', 13: 'down', 14: 'left', 15: 'right' };
+const PAD_BTN: Record<number, Btn> = { 0: 'a', 1: 'b', 2: 'c', 3: 'menu', 4: 'swap', 5: 'swap', 8: 'menu', 12: 'up', 13: 'down', 14: 'left', 15: 'right' };
 
 const blank = (): Record<Btn, boolean> => Object.fromEntries(BTNS.map((b) => [b, false])) as Record<Btn, boolean>;
 const newPlayer = (joined: boolean, device: string): PlayerInput => ({
@@ -70,7 +84,7 @@ export class Input {
       }
       this.down.add(e.code);
       this.pressQ.add(e.code);
-      if (e.code.startsWith('Arrow') || e.code === 'Space' || e.code === 'Slash' || e.code === 'Backspace') e.preventDefault();
+      if (e.code.startsWith('Arrow') || ['Space', 'Slash', 'Backspace', 'Tab', 'Quote'].includes(e.code)) e.preventDefault();
     });
     addEventListener('keyup', (e) => {
       this.down.delete(e.code);
