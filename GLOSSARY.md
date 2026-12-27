@@ -32,6 +32,14 @@ _Avoid_: Dinosaur, monster, mob
 The strongest Dino of a Lair, met at the end of a Hunt.
 _Avoid_: Boss, end boss
 
+**Daring Move**:
+A Hero's special Action in an Encounter that plays as a close-up quick-time sequence, such as jumping onto a Dino's back.
+_Avoid_: QTE, quick-time event, special, finisher
+
+**Dodge**:
+A quick-time press by which a Hero takes less damage from a big Dino attack.
+_Avoid_: Block, parry, evade
+
 **Encounter**:
 One fight between the Party and one or more Dinos.
 _Avoid_: Battle, fight, combat
