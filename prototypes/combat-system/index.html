@@ -203,6 +203,300 @@
         font-size: 22px;
         text-shadow: 0 0 6px #000;
       }
+      /* Variant D (Baldur's Gate 3 + QTE). PROTOTYPE - throwaway. */
+      #initbar {
+        position: fixed;
+        top: 34px;
+        right: 8px;
+        display: none;
+        gap: 4px;
+        align-items: flex-end;
+        padding: 4px 8px;
+        background: rgba(0, 0, 0, 0.6);
+        border-radius: 8px;
+        pointer-events: none;
+      }
+      #initbar .round {
+        align-self: center;
+        margin-right: 6px;
+        font-weight: bold;
+        color: #ffd890;
+      }
+      #initbar .grp {
+        display: flex;
+        gap: 3px;
+        padding: 2px;
+        border: 1px dashed #ffd890;
+        border-radius: 6px;
+      }
+      .pt {
+        position: relative;
+        width: 40px;
+        padding: 2px;
+        border: 2px solid;
+        border-radius: 5px;
+        background: rgba(30, 20, 12, 0.9);
+        text-align: center;
+        opacity: 0.75;
+      }
+      .pt img {
+        width: 36px;
+        height: 36px;
+        object-fit: contain;
+        image-rendering: pixelated;
+        display: block;
+        margin: 0 auto;
+      }
+      .pt .bar {
+        width: 36px;
+      }
+      .pt .ini {
+        position: absolute;
+        top: 0;
+        left: 2px;
+        font-size: 10px;
+        color: #ffd890;
+        text-shadow: 0 1px 2px #000;
+      }
+      .pt .who {
+        font-size: 9px;
+        font-weight: bold;
+      }
+      .pt.on {
+        opacity: 1;
+        transform: translateY(4px) scale(1.12);
+        box-shadow: 0 0 10px currentColor;
+      }
+      .pt.done {
+        opacity: 0.6;
+      }
+      .pt.dead {
+        opacity: 0.25;
+        filter: grayscale(1);
+      }
+      .dbar {
+        bottom: 64px;
+        max-width: 42vw;
+        white-space: normal;
+        border: 2px solid currentColor;
+        pointer-events: auto;
+      }
+      #dbar0 {
+        left: 31vw;
+        color: #ff6ad8;
+      }
+      #dbar1 {
+        right: 8px;
+        bottom: 150px;
+        max-width: 36vw;
+        color: #48e8ff;
+      }
+      .dbar .dh,
+      .dbar div {
+        color: #e8e2d4;
+        margin: 2px 0;
+      }
+      .dbar .dh b {
+        color: #fff;
+      }
+      .dbar b.on {
+        color: #7dff8a;
+      }
+      .dbar b.off {
+        color: #666;
+      }
+      .dbar .abs {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 3px;
+      }
+      .dbar .ab {
+        display: inline-flex;
+        flex-direction: column;
+        align-items: center;
+        min-width: 52px;
+        padding: 2px 5px;
+        border: 1px solid #6a5a44;
+        border-radius: 4px;
+        background: rgba(60, 44, 28, 0.85);
+        cursor: pointer;
+        user-select: none;
+      }
+      .dbar .ab small {
+        font-size: 9px;
+        opacity: 0.8;
+      }
+      .dbar .ab.sel {
+        border-color: currentColor;
+        background: rgba(255, 230, 180, 0.25);
+        color: #fff;
+        box-shadow: 0 0 6px currentColor;
+      }
+      .dbar .ab.used {
+        opacity: 0.4;
+      }
+      .dbar .ab.dare {
+        border-color: #ffd040;
+        color: #ffd040;
+      }
+      .dbar .info {
+        font-size: 11px;
+      }
+      .dbar .bad {
+        color: #ff8a7a;
+      }
+      .dbar .hint {
+        font-size: 10px;
+        opacity: 0.7;
+      }
+      .dare {
+        color: #ffd040;
+      }
+      .dtip {
+        position: fixed;
+        transform: translate(-50%, 0);
+        padding: 1px 6px;
+        border-radius: 4px;
+        background: rgba(0, 0, 0, 0.7);
+        font-weight: bold;
+        pointer-events: none;
+        display: none;
+        white-space: nowrap;
+      }
+      #qtedim {
+        position: fixed;
+        inset: 0;
+        opacity: 0;
+        pointer-events: none;
+      }
+      #qte {
+        position: fixed;
+        transform: translate(-50%, -100%);
+        display: none;
+        text-align: center;
+        pointer-events: none;
+        text-shadow: 0 2px 4px #000;
+      }
+      #qte .qt {
+        font-size: 26px;
+        font-weight: bold;
+        letter-spacing: 2px;
+        color: #fff;
+      }
+      #qte .qt small {
+        font-size: 13px;
+        color: currentColor;
+      }
+      #qte .ql {
+        font-size: 18px;
+        min-height: 22px;
+      }
+      #qte .qstage {
+        position: relative;
+        width: 240px;
+        height: 240px;
+        margin: 0 auto;
+      }
+      #qte .qtarget,
+      #qte .qring {
+        position: absolute;
+        left: 50%;
+        top: 50%;
+        transform: translate(-50%, -50%);
+        border-radius: 50%;
+      }
+      #qte .qtarget {
+        width: 56px;
+        height: 56px;
+        border: 3px solid rgba(255, 255, 255, 0.7);
+        background: rgba(255, 255, 255, 0.08);
+      }
+      #qte .qring {
+        border: 4px solid;
+        box-shadow: 0 0 12px currentColor;
+      }
+      #qte .qkey {
+        position: relative;
+        display: inline-block;
+        margin-top: 6px;
+        padding: 3px 10px;
+        border: 2px solid currentColor;
+        border-radius: 6px;
+        background: rgba(0, 0, 0, 0.75);
+        color: #fff;
+        font-weight: bold;
+      }
+      #qte .qstage .qkey {
+        position: absolute;
+        left: 50%;
+        top: 50%;
+        margin: 0;
+        transform: translate(-50%, -50%);
+        font-size: 11px;
+      }
+      #qte .qkey.big {
+        font-size: 22px;
+        animation: rushpulse 0.15s infinite alternate;
+      }
+      #qte .qbar {
+        position: relative;
+        width: 300px;
+        height: 26px;
+        margin: 8px auto;
+        border: 2px solid #fff;
+        border-radius: 13px;
+        background: rgba(0, 0, 0, 0.7);
+      }
+      #qte .qzone {
+        position: absolute;
+        top: 0;
+        bottom: 0;
+        background: rgba(255, 210, 60, 0.45);
+      }
+      #qte .qeye {
+        position: absolute;
+        left: 50%;
+        top: 50%;
+        transform: translate(-50%, -50%);
+        color: #ff4030;
+        font-size: 18px;
+      }
+      #qte .qmark {
+        position: absolute;
+        top: -6px;
+        bottom: -6px;
+        width: 4px;
+        transform: translateX(-50%);
+        box-shadow: 0 0 8px currentColor;
+      }
+      #qte .qfill,
+      #qte .qtime {
+        width: 260px;
+        height: 10px;
+        margin: 6px auto;
+        border: 1px solid #fff;
+        background: rgba(0, 0, 0, 0.7);
+      }
+      #qte .qtime {
+        height: 4px;
+      }
+      #qte .qfill i,
+      #qte .qtime i {
+        display: block;
+        height: 100%;
+        background: currentColor;
+      }
+      #qte .qres {
+        font-size: 40px;
+        font-weight: bold;
+        padding: 30px 0;
+      }
+      #qte .qres.ok {
+        color: #ffe060;
+      }
+      #qte .qres.bad {
+        color: #ff7a6a;
+      }
       #pill {
         position: fixed;
         bottom: 18px;
@@ -258,7 +552,14 @@
     <div id="log" class="box"></div>
     <div id="menu0" class="box menu" style="display: none"></div>
     <div id="menu1" class="box menu" style="display: none"></div>
+    <div id="qtedim"></div>
     <div id="banner"></div>
+    <div id="initbar"></div>
+    <div id="qte"></div>
+    <div id="dbar0" class="box dbar" style="display: none"></div>
+    <div id="dbar1" class="box dbar" style="display: none"></div>
+    <div id="dtip0" class="dtip"></div>
+    <div id="dtip1" class="dtip"></div>
     <div id="slow"></div>
     <div id="pill">
       <button id="prev" title="Previous variant">&larr;</button>

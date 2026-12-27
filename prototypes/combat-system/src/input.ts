@@ -35,7 +35,7 @@ const KEYS: Record<'keys-left' | 'keys-right', Record<string, Btn>> = {
 };
 
 // On-screen controls per variant. The renderer shows the lines of the current variant.
-export const CONTROLS: Record<'A' | 'B' | 'C', { p1: string; p2: string; pad: string }> = {
+export const CONTROLS: Record<'A' | 'B' | 'C' | 'D', { p1: string; p2: string; pad: string; mouse?: string }> = {
   A: {
     p1: 'P1: W/S pick · A/D Boost or target · Space ok, timed press · Q back · E order wheel · L-Shift switch Hero',
     p2: 'P2: Up/Down pick · Left/Right Boost or target · Enter ok, timed press · R-Shift back · / order wheel · . switch Hero',
@@ -50,6 +50,13 @@ export const CONTROLS: Record<'A' | 'B' | 'C', { p1: string; p2: string; pad: st
     p1: 'P1: WASD move · Space attack (runs to target) · Q Killer Move 1 · E Killer Move 2 · L-Shift next target · Tab battle menu · F Rush',
     p2: "P2: arrows move · Enter attack · R-Shift Killer Move 1 · / Killer Move 2 · . next target · ' (quote) battle menu · ; Rush",
     pad: 'Pad (P2): stick move · A attack · B Killer Move 1 · X Killer Move 2 · LB/RB next target · Y or Back battle menu · RT Rush',
+  },
+  // Variant D (Baldur's Gate 3 + QTE). PROTOTYPE - throwaway. Same buttons, new meaning.
+  D: {
+    p1: 'P1: WASD ground cursor · Q/E prev/next action · L-Shift next Dino · F Daring Move · Space ok, QTE press · Tab end turn',
+    p2: "P2: arrows ground cursor · R-Shift / '/' prev/next action · . next Dino · ; Daring Move · Enter ok, QTE press · ' end turn",
+    pad: 'Pad (P2): stick or d-pad cursor · B/X prev/next action · LB/RB next Dino · RT Daring Move · A ok, QTE press · Y or Back end turn',
+    mouse: 'Mouse (P1): point at the floor or a Dino · left click ok, QTE press · right click back to Move · click the action buttons',
   },
 };
 

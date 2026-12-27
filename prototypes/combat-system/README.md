@@ -20,9 +20,11 @@ Open the URL that Vite prints (default `http://localhost:5173/`).
 - `?variant=A` **A (Lead Hero ATB)**: Break and Boost with ATB gauges and timed presses. You lead one Hero. AI runs the others (Dragon Age: Origins style). Default.
 - `?variant=B` **B (Brawler)**: real-time brawler with Hero swap and AI companions. Unchanged, for comparison.
 - `?variant=C` **C (Star Ocean 2)**: the battle system of Star Ocean: The Second Story (1998). Real time, one Hero per player, party tactics for the AI.
+- `?variant=D` **D (Baldur's Gate 3)**: BG3 turn-based combat (initiative, free movement, Action and Bonus Action, d20 rolls) plus quick-time actions (Daring Moves and Dodge).
+- `&ai=1` (D only): each player leads one Hero and AI plays the others. Without it, the players control every Hero (BG3 default). The tweak panel has the same toggle.
 - `?backend=webgl` forces the WebGL2 backend.
 
-The pill bar at the bottom cycles A, B and C. The tweak panel (top right, closed) has hit-stop, shake strength, camera, DoF, bloom, sprite and grade values. The old turn mode and the `&atb` key are gone: A always uses ATB gauges.
+The pill bar at the bottom cycles A, B, C and D. The tweak panel (top right, closed) has hit-stop, shake strength, camera, DoF, bloom, sprite and grade values. The old turn mode and the `&atb` key are gone: A always uses ATB gauges.
 
 ## Controls
 
@@ -41,6 +43,20 @@ The screen shows the controls of the current variant for P1, P2 and the gamepad.
 | Restart | Backspace (any time), R (win/lose screen) | same | Start |
 
 The gamepad Y button is now the battle menu, not swap. Swap in B is on LB and RB.
+
+Variant D uses the same buttons with other meanings, and the mouse for P1:
+
+| D | P1 (left keys) | P2 (right keys) | Gamepad (P2) | Mouse (P1) |
+|-|-|-|-|-|
+| Ground cursor | WASD | arrows | stick or d-pad | point at the floor or a Dino |
+| ok: move there, use the action, QTE press | Space | Enter | A | left click |
+| Previous / next action | Q / E | Right Shift / `/` | B / X | click an action button |
+| Cursor to the next Dino | Left Shift | `.` | LB, RB | |
+| Select the Daring Move | F | `;` | RT | |
+| End turn | Tab | `'` | Y, Back | click End turn |
+| Back to Move | | | | right click |
+
+Self actions (Taunt, Heal, Dash, Snack) run at once when you click their button. With keys, select them and press ok.
 
 ## A (Lead Hero ATB)
 
@@ -85,6 +101,38 @@ Unchanged. Tap ability 1 or 2 to fire. Hold it to spend Boost (1 point per 0.3 s
 - **Co-op.** Each player activates Rush only for their own Hero. A press during hit-stop is kept for the next rule frame, so it is not lost.
 - **Show.** On activation: "RUSH!" text, a gold spark burst, a camera punch-in, hit-stop (0.18 s), a light screen flash and shake. In Rush Mode the Hero sprite has a pulsing gold emissive aura that bloom catches, and gold sparks rise from it. Each Hero label has a gold Rush bar under the MP bar. A full bar pulses, and for player Heroes it shows the Rush key. The panel shows the gauge per Hero and the seconds left.
 
+## D (Baldur's Gate 3)
+
+PROTOTYPE - throwaway. Rules in `src/combat/bg3.ts`, QTEs in `src/combat/qte.ts`.
+
+- **Initiative.** At the start of each wave all units roll d20 + Role bonus. Archer +3, Trapper +2, Shaman +1, Tank 0, Raptor +3, Big Rex +1, Pachy 0. Ties go to the Heroes. The portrait bar (top right) shows the order, the roll, HP and the owner. Wave 2 rolls again.
+- **Turn.** Movement 9 m (Tank 7.5 m), one Action, one Bonus Action, one reaction per round. Movement can be split: move, act, move again. The floor shows the movement left as a circle in the player color. A dotted line shows the path (green inside the budget, red past it) and the cost in meters. 1 world unit = 2 m.
+- **Free movement.** No grid. The path is a straight line with one detour around a unit in the way. A move past the budget walks as far as the budget goes.
+- **Auto-approach.** An attack on a Dino out of reach walks into reach first, if the movement left is enough (BG3 does the same).
+- **Actions.** Basic attack (Arrow 1d8+3, Club 1d10+3, Hammer 1d6+3, Spark 1d6+2), the two Role abilities, the Daring Move, and Dash. Abilities have cooldowns in turns: Pierce Shot 2, Multi-shot 3 (one roll per Dino in range), Heavy Blow 2, Taunt 3 (Dinos in 12 m attack the Tank, the Tank takes half damage, until its next turn), Spike Trap 2, Bola 3 (no move next turn), Spirit Bolt 2, Heal 3 (Heroes in 10 m).
+- **Dash** costs the Action, as in BG3. It adds the full movement once more.
+- **Bonus Actions.** Shove (melee: d20 + 3, Tank + 6, vs 10 + Dino resist; push 4 m, Big Rex 1.5 m; a push into the wall adds 1d6) and Snack (heal self 2d4+4, shared bag of 4).
+- **Rolls.** d20 + 5 against the armor class. AC: Archer 13, Tank 16, Trapper 14, Shaman 12, Raptor 13, Pachy 15, Big Rex 14. Dino hit bonus: Raptor +5, Pachy +5, Big Rex +7. Natural 1 misses, natural 20 is a crit (double dice). The action bar and the cursor tip show the hit chance before you confirm. The roll shows over the target and in the log.
+- **Position.** Leaving the melee reach (1.5 m) of an enemy with a free reaction gives it an opportunity attack. Dinos, the Tank and the Trapper make them. The path preview marks the threat with a red ring and a warning. An attack from the side of the target's facing gets +2, from behind +4. Every unit faces the way it last moved or attacked.
+- **Dinos.** Raptor: the weakest Hero in reach, else the nearest. Pachy and Big Rex: the nearest. A taunted Dino goes for the Tank. Big Rex uses Tail Sweep (area, 2d6+3, every 2 turns) when two or more Heroes are near it. Dino damage is ×1.5 (`D_TUNE.dinoDmg`, from the headless runs).
+- **Party control.** Default: the players control every Hero on its own turn. `&ai=1`: P1 leads the Tank, P2 the first free Hero, and AI plays the rest. When a lead Hero goes down, its player takes the next AI Hero.
+- **Co-op.** P2 joins with Enter or a pad button. Default: P1 keeps the Archer and Tank, P2 takes the Trapper and Shaman. `&ai=1`: P2 takes one Hero. Heroes of different players next to each other in the order share one turn and act at the same time, as in BG3. Only the owner controls a Hero.
+- **No Break, Boost or Rush.** Weaknesses add +30% damage (`?` until found).
+
+### Quick-time actions
+
+- **Daring Move** (one per Role). It costs the Action. Cooldown 3 turns (ready at the start). I picked a cooldown over "once per Encounter" because the Encounter has two waves, and once felt too rare in the headless runs. Daring Moves do not roll d20: the QTE replaces the roll.
+  - Tank **Dino Ride** (melee): three prompts (ring, ring, mash). Each success hits for 1d8+2. The third success stuns the Dino: it loses its next turn. A miss throws the Tank off: 1d6 damage, prone (half movement next turn), and the ride ends.
+  - Archer **Eye Shot** (within 6 m): a marker sweeps over a bar. Press when it crosses the eye. Success: 3d8+3 and the Dino's next attack has -5 to hit.
+  - Trapper **Tail Snare** (within 4.5 m): two rings. One success: 1d6+2. Both: also a pull of up to 1.5 m and no move next turn.
+  - Shaman **Spirit Leap** (melee): one ring. The Shaman jumps over the Dino and lands behind it. Success: 2d6+3 and 1d6+2 heal for Heroes within 5 m of the landing spot.
+- **Dodge!** When a Dino attack (also an opportunity attack or Tail Sweep) hits a player Hero, its owner gets one short ring. Success halves the damage. Tail Sweep asks each player once for all of their Heroes in the area. AI Heroes take the average: 75% damage, no prompt.
+- **AI QTEs.** AI Heroes also use Daring Moves. The camera shows them, and each prompt succeeds at 60% (`QTE_TUNE.aiRate`).
+- **Show.** The camera punches in on the Hero and the Dino (FOV ×0.45, ×0.7 for a dodge). The rest blurs (shorter DoF range, more bokeh) and darkens (radial vignette). World animation runs at 20% (sprites, sparks). The prompt shows the title, the step (2/3), the label, the button and a ring that closes on the target circle, a moving marker, or a mash bar with a timer. Then "Perfect!", "Nice!", "Too early!" or "Too late!". Successes give hit-stop, shake, a flash and sparks. The Tank sits on the Dino's back during the ride.
+- **Timing.** All QTE times are real milliseconds. Slow motion is only a look, so it does not make presses easier (the A finding). Defaults: press window 280 ms, dodge window 240 ms, ring closes after 900 ms (dodge 650 ms), Eye Shot sweep 1800 ms (there and back), two sweeps to press, mash 6 presses in 1.5 s. The tweak panel folder "D (BG3): party + QTE" changes all of them, the slow-motion factor, the AI rate, the Daring Move cooldown, the AI think time and the Dino damage.
+- **Co-op.** Only the owner presses. During any QTE the whole fight waits, also the other player's shared turn (simpler than parallel QTEs, and a QTE lasts 1 to 4 s). No other pause.
+- **Lost presses.** Presses during hit-stop are kept for the next rule frame in D, so a QTE press is not lost.
+
 ## Rules shared by all variants
 
 - Four Heroes with placeholder Roles: archer (Pierce Shot, Multi-shot), tank (Heavy Blow, Taunt), trapper (Spike Trap, Bola), shaman (Spirit Bolt, Heal). B and C add a basic attack per Hero.
@@ -104,7 +152,9 @@ Unchanged. Tap ability 1 or 2 to fire. Hold it to spend Boost (1 point per 0.3 s
 - `src/combat/turn.ts`: variant A rules (Lead Hero ATB, stances, orders, switch). No three.js.
 - `src/combat/realtime.ts`: variant B rules and AI. No three.js.
 - `src/combat/star.ts`: variant C rules, tactics AI, battle menu, Rush gauge and Rush Mode (`RUSH` holds the tuning numbers), stagger. No three.js.
-- `src/combat/slowmo.ts`: shared slow motion with the 3 s cap per opening. No three.js. New.
+- `src/combat/slowmo.ts`: shared slow motion with the 3 s cap per opening. No three.js.
+- `src/combat/bg3.ts`: variant D rules: initiative, turn economy, paths, rolls, opportunity attacks, Daring Moves, Dino and Hero AI, the player cursor and the preview for the HUD (`D_TUNE`, `HERO_D`, `DINO_D` hold the numbers). No three.js. New.
+- `src/combat/qte.ts`: QTE prompts (ring, marker, mash), timing and results (`QTE_TUNE`). No three.js. New.
 - `src/input.ts`: keyboard and Gamepad API, player join, on-screen controls per variant. No three.js.
 - `src/main.ts`: renderer, sprites, FX, HUD. It reads the rules state and drains `state.events` for FX.
 - `src/art.ts`: Hero palette swaps and Dinos rasterized from ellipses and lines into palette grids.
@@ -127,6 +177,43 @@ Hit-stop on strong hits and Break, screen shake, damage numbers, hit flash on sp
 - A: Dinos act 1.6× faster and hit 1.7× harder than in the old A, because three AI Heroes alone won every headless fight. The AI spends at most 1 Boost on a Heal, because boosted Heals out-healed every Dino.
 - C: new.
 - B: no rule changes.
+
+## Findings from the D round
+
+Headless runs of `bg3.ts` (100 fights per row, 30 steps per second, no AI think time, Dino damage ×1.5). "Bot" plays the player Heroes with the AI Hero logic; its QTE prompts succeed at the given rate. "Idle" ends every turn at once. Game time leaves out the time spent in QTEs and the AI think time, so a browser fight takes much longer.
+
+| Mode | Won | Lost | Rounds | Game time | Daring Moves | QTEs | Prompts ok | Opp. attacks | Heroes down |
+|-|-|-|-|-|-|-|-|-|-|
+| Bot, QTE 95% | 100 | 0 | 10.1 | 48 s | 11.8 | 17.9 | 95% | 0.3 | 0.0 |
+| Bot, QTE 70% | 99 | 1 | 12.0 | 55 s | 13.4 | 22.1 | 70% | 0.3 | 0.3 |
+| Bot, QTE 30% | 55 | 45 | 16.4 | 67 s | 15.7 | 28.4 | 30% | 0.5 | 2.5 |
+| Bot, QTE 0% | 6 | 94 | 17.0 | 67 s | 14.8 | 29.0 | 0% | 0.6 | 3.9 |
+| Bot, no Daring Moves, QTE 70% | 94 | 6 | 14.4 | 70 s | 0 | 10.6 | 69% | 0.5 | 0.6 |
+| Co-op bots, QTE 70% | 97 | 3 | 12.0 | 47 s | 13.6 | 22.9 | 70% | 0.3 | 0.3 |
+| `&ai=1`, bot lead, QTE 70% | 99 | 1 | 12.4 | 57 s | 14.0 | 18.9 | 65% | 0.4 | 0.5 |
+| Idle | 0 | 100 | 8.8 | 33 s | 0 | 14.4 | 0% | 1.6 | 4.0 |
+
+- D reaches win and lose. An idle player loses every fight.
+- The QTE skill decides the fight more than anything else. From 95% to 0% good presses, the win rate drops from 100 to 6. Dodge (half damage) is most of that: it comes on every Dino hit on a player Hero. If QTEs feel too strong, make Dodge a 25% cut, or limit it to the big Dino's attacks.
+- Daring Moves add about 5 wins per 100 and cut 2.4 rounds. A fight has about 13 Daring Moves (all four Heroes, cooldown 3) and 9 dodge prompts: about 22 QTEs in 12 rounds. That may be too many in play. Raise the cooldown in the tweak panel to test fewer.
+- With Dino damage ×1.0 the Heroes won every bot fight with almost no Hero down. ×1.5 keeps a good player safe and lets a bad one lose.
+- Co-op: 98 of 100 co-op fights had at least one shared turn (two Heroes of different players acting at the same time).
+- Opportunity attacks are rare (0.3 per fight), because the AI avoids paths that leave a Dino's reach. A player who walks away from a Raptor gets hit.
+- A round of 7 units with an AI think time of 0.45 s, walks and QTEs takes 20 to 40 s in the browser. Two waves take several minutes.
+
+## Checked in the D round
+
+- `npx tsc --noEmit` and `npm run build` pass.
+- D renders on the WebGPU backend in the Orca embedded browser. No console errors.
+- Solo: the portrait bar, the movement circle, the path preview with cost, the target ring and the cursor tip with the hit chance. A mouse click on the Tail Snare button and then on a Raptor walked the Trapper into reach and ran the QTE (no press: "Too late!", the snare failed).
+- Dino Ride with keys (F, Left Shift, Space) and a scripted press at the right moment (key events at the ring time, from the page console): close-up, dark and blurred edges, 3 of 3 prompts, "Held on!", Raptor stunned. On the next round the Raptor lost its turn.
+- Eye Shot: the marker bar rendered; no press gave "Too slow!" and a miss.
+- Dodge prompts ran on Raptor hits. A Trapper opportunity attack hit a Raptor that walked past it (behind +4).
+- Co-op: P2 joined with Enter mid-fight and took the Trapper and Shaman. P2's action bar and keys worked (`'` ended its turn).
+- Not checked: a real gamepad, `&ai=1` in the browser, a shared turn in the browser (the order in the test had no two different-owner Heroes next to each other; the headless co-op run had them), Spirit Leap and Tail Sweep in the browser, wave 2 and the end screens in the browser.
+- Cut: height advantage (the rocks are at the arena edges and not walkable, so it was not cheap). Downed Heroes and the BG3 "Help" action (a Hero at 0 HP is out). Real pathfinding.
+- Known issues: in the close-up a Hero between the camera and the action can hide it. The labels and the panel overlap on small windows.
+- BG3 details I am not sure about: BG3 has no flanking rule in the base game, as far as I know (the +2/+4 bonus is our addition). BG3 high ground gives a to-hit bonus; this prototype has none. Shove is a Bonus Action in BG3 (checked on bg3.wiki).
 
 ## Findings from the Rush round
 

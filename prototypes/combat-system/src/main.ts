@@ -1,6 +1,7 @@
 // PROTOTYPE - throwaway. Combat system and Party control test for Linear JK-6.
 // Question: which combat system does the slice use, and how does one player control the Party of four?
-// Variants: ?variant=A (Lead Hero ATB, Break and Boost) | ?variant=B (real-time brawler) | ?variant=C (Star Ocean 2).
+// Variants: ?variant=A (Lead Hero ATB, Break and Boost) | ?variant=B (real-time brawler) | ?variant=C (Star Ocean 2)
+// | ?variant=D (Baldur's Gate 3 turns plus quick-time actions; &ai=1: AI plays the Heroes the players do not lead).
 // Backend: ?backend=webgl forces the WebGL2 backend.
 // This file is the renderer. Combat rules live in src/combat/ and do not import three.js.
 
@@ -46,6 +47,27 @@ import {
   type StarState,
 } from './combat/star';
 import { SLOW_CAP } from './combat/slowmo';
+import {
+  createBg3,
+  updateBg3,
+  setCoopD,
+  previewFor,
+  activeHeroOf,
+  actOf,
+  uiSelect,
+  uiConfirm,
+  uiCancel,
+  uiPointer,
+  cooldownOf,
+  blockAt,
+  meters,
+  radiusOf,
+  ACT_BAR,
+  D_TUNE,
+  type Bg3State,
+  type DFx,
+} from './combat/bg3';
+import { QTE_TUNE, qteView } from './combat/qte';
 
 // ---------- Params: variant A look of the diorama + variant C camera ----------
 
@@ -76,13 +98,15 @@ const params = {
   shake: 1,
 };
 
-type VariantKey = 'A' | 'B' | 'C';
-const VARIANTS: VariantKey[] = ['A', 'B', 'C'];
-const VARIANT_NAMES: Record<VariantKey, string> = { A: 'A (Lead Hero ATB)', B: 'B (Brawler)', C: 'C (Star Ocean 2)' };
+type VariantKey = 'A' | 'B' | 'C' | 'D';
+const VARIANTS: VariantKey[] = ['A', 'B', 'C', 'D'];
+const VARIANT_NAMES: Record<VariantKey, string> = { A: 'A (Lead Hero ATB)', B: 'B (Brawler)', C: 'C (Star Ocean 2)', D: "D (Baldur's Gate 3)" };
 
 const url = new URL(location.href);
 const urlVariant = url.searchParams.get('variant');
-let variant: VariantKey = urlVariant === 'B' || urlVariant === 'C' ? urlVariant : 'A';
+let variant: VariantKey = urlVariant === 'B' || urlVariant === 'C' || urlVariant === 'D' ? urlVariant : 'A';
+// Variant D party control: false = the players control every Hero (BG3 default), true = AI plays the others.
+const party = { ai: url.searchParams.get('ai') === '1' };
 const forceWebGL = url.searchParams.get('backend') === 'webgl';
 
 const PLAYER_COLOR = ['#ff6ad8', '#48e8ff'];
@@ -609,9 +633,13 @@ function handleEvent(e: CombatEvent, units: Unit[]) {
 // ---------- Game ----------
 
 const input = new Input();
-type Game = TurnState | RtState | StarState;
+type Game = TurnState | RtState | StarState | Bg3State;
 let game: Game;
 const rushLatch = [false, false];
+// Variant D: presses during hit-stop are kept for the next rule frame (QTE presses must not get lost).
+type Pressed = (typeof input.players)[0]['pressed'];
+const dLatch: Partial<Pressed>[] = [{}, {}];
+let mouseQtePress = false; // P1 clicked during a QTE
 
 function newGame() {
   for (const v of [...views.values()]) removeView(v);
@@ -619,14 +647,15 @@ function newGame() {
   nums.length = 0;
   bannerEl.textContent = '';
   const coop = input.players[1].joined;
-  game = variant === 'A' ? createTurn(coop) : variant === 'B' ? createRt(coop) : createStar(coop);
+  game = variant === 'A' ? createTurn(coop) : variant === 'B' ? createRt(coop) : variant === 'C' ? createStar(coop) : createBg3(coop, party.ai);
 }
 
 function step(dt: number) {
   if (input.joinedNow !== null) {
     if (game.variant === 'A') setCoopA(game, true);
     else if (game.variant === 'B') setCoopB(game, true);
-    else setCoopC(game, true);
+    else if (game.variant === 'C') setCoopC(game, true);
+    else setCoopD(game, true);
     floatText(new THREE.Vector3(0, 2, 0), 'P2 joined', PLAYER_COLOR[1], 26);
   }
   const ended = game.phase === 'won' || game.phase === 'lost';
@@ -634,13 +663,26 @@ function step(dt: number) {
   // Hit-stop skips rule frames, so a press in that time is lost. Keep Rush presses (variant C) for the
   // next rule frame: in a busy fight hit-stop is on often. PROTOTYPE - throwaway.
   input.players.forEach((p, i) => (rushLatch[i] ||= p.pressed.rush));
+  if (mouseQtePress) input.players[0].pressed.a = true;
+  mouseQtePress = false;
+  if (game.variant === 'D')
+    input.players.forEach((p, i) => {
+      for (const [k, v] of Object.entries(p.pressed)) if (v) dLatch[i][k as keyof Pressed] = true;
+    });
   if (hitStop > 0) {
     hitStop -= dt;
     return;
   }
   if (game.variant === 'A') updateTurn(game, dt, input.players);
   else if (game.variant === 'B') updateRt(game, dt, input.players);
-  else {
+  else if (game.variant === 'D') {
+    input.players.forEach((p, i) => Object.assign(p.pressed, dLatch[i]));
+    dLatch[0] = {};
+    dLatch[1] = {};
+    updateBg3(game, dt, input.players);
+    for (const f of game.fx) handleFx(f, game);
+    game.fx.length = 0;
+  } else {
     input.players.forEach((p, i) => (p.pressed.rush = rushLatch[i]));
     updateStar(game, dt, input.players);
   }
@@ -667,7 +709,7 @@ const weakText = (u: Unit) => DAMAGE_TYPES.filter((t) => u.weak.includes(t) && u
 const ownerTag = (u: Unit) => (u.owner === null ? 'AI' : `P${u.owner + 1}`);
 
 function slowText(): string {
-  if (game.variant === 'B') return '';
+  if (game.variant === 'B' || game.variant === 'D') return '';
   const sm = game.slow;
   if (sm.paused) return 'PAUSED (battle menu)';
   if (sm.scale < 1) return `SLOW MOTION ${Math.round(sm.scale * 100)}% · ${sm.remaining.toFixed(1)} of ${SLOW_CAP} s left`;
@@ -677,6 +719,27 @@ function slowText(): string {
 
 function updatePanel() {
   const lines: string[] = [];
+  if (game.variant === 'D') {
+    // Variant D panel: wave, round, party mode, then one line per unit. PROTOTYPE - throwaway.
+    const s = game;
+    lines.push(`Baldur's Gate 3 · wave ${s.wave + 1} · round ${s.round} · snacks ${s.snacks} · ${s.ai ? 'AI plays the other Heroes (&ai=1)' : 'players control all Heroes'}`);
+    lines.push('');
+    for (const u of s.units) {
+      const e = s.x[u.id];
+      const hp = `HP ${pad(`${u.hp}/${u.maxHp}`, 8)}`;
+      const turn = s.active.includes(u.id) && !e.ended && u.alive ? ' ◀ turn' : '';
+      if (u.side === 'hero') {
+        const cd = cooldownOf(s, u, 'daring');
+        const dare = `${actOf(u, 'daring').name} ${cd ? `in ${cd}` : 'READY'}`;
+        lines.push(`${pad(ownerTag(u), 3)} ${pad(u.name, 8)} ${hp} AC ${e.ac} · move ${pad(meters(e.base), 6)} · ${pad(dare, 18)} ${u.alive ? u.status.replace(/^AC \d+ ?·? ?/, '') : 'DOWN'}${turn}`);
+      } else lines.push(`    ${pad(u.name, 8)} ${hp} AC ${e.ac} · weak: ${weakText(u)} ${u.alive ? u.status.replace(/^AC \d+ ?·? ?/, '') : 'DOWN'}${turn}`);
+    }
+    panelEl.textContent = lines.join('\n');
+    logEl.textContent = game.log.slice(-7).join('\n');
+    slowEl.style.display = 'none';
+    document.body.classList.remove('slowmo');
+    return;
+  }
   if (game.variant === 'A') {
     const s = game;
     lines.push(`Lead Hero ATB · wave ${s.wave + 1}`);
@@ -731,7 +794,7 @@ function updatePanel() {
   const st = slowText();
   slowEl.textContent = st;
   slowEl.style.display = st ? 'block' : 'none';
-  document.body.classList.toggle('slowmo', game.variant !== 'B' && game.slow.scale < 1);
+  document.body.classList.toggle('slowmo', (game.variant === 'A' || game.variant === 'C') && game.slow.scale < 1);
 }
 
 const KEYNAMES = [
@@ -811,6 +874,7 @@ function menuLinesC(s: StarState, p: PlayerIndex): string[] | null {
 }
 
 function updateMenus() {
+  updateHudD();
   for (const p of [0, 1] as PlayerIndex[]) {
     const el = menuEls[p];
     const lines = game.variant === 'A' ? menuLinesA(game, p) : game.variant === 'C' ? menuLinesC(game, p) : null;
@@ -827,6 +891,7 @@ const HINTS: Record<VariantKey, string> = {
   A: 'You lead one Hero. Its menu opens when its gauge fills. AI runs the others. Press ok when the ring closes: bonus hit / block.',
   B: 'Hold ability 1/2 to spend Boost (0.3 s per point), release to fire.',
   C: 'Attack runs to the target. Killer Moves cost MP. The battle menu has items, tactics and Hero switch. Full Rush gauge: press Rush for 8 s of Rush Mode.',
+  D: 'Turn-based. Per turn: move (circle on the floor), one Action, one Bonus Action. Attacks roll d20 vs AC. Daring Moves and "Dodge!" are quick-time prompts: press ok when the ring closes.',
 };
 
 function updateHud(fps: number) {
@@ -838,7 +903,7 @@ function updateHud(fps: number) {
   ];
   hudEl.textContent = lines.join('\n');
   const c = CONTROLS[variant];
-  keysEl.textContent = [c.p1, c.p2, c.pad, 'Backspace: restart · Start (pad): restart · pill bar: switch variant'].join('\n');
+  keysEl.textContent = [c.p1, c.p2, c.pad, ...(c.mouse ? [c.mouse] : []), 'Backspace: restart · Start (pad): restart · pill bar: switch variant'].join('\n');
 }
 
 // Labels, timing cues and target arrows follow units on screen.
@@ -877,7 +942,11 @@ function updateOverlay(dt: number) {
     v.label.style.top = `${s.y}px`;
     const own = u.side === 'hero' && u.owner !== null ? ` <span class="tag p${u.owner}">P${u.owner + 1}</span>` : '';
     const extra =
-      game.variant === 'C'
+      game.variant === 'D'
+        ? u.side === 'hero'
+          ? `<div>${cooldownOf(game, u, 'daring') ? '' : '<span class="dare">✦ Daring</span>'}</div>`
+          : `<div>${weakText(u)}</div>`
+        : game.variant === 'C'
         ? u.side === 'hero'
           ? `<div class="bar mp"><i style="width:${(100 * u.mp) / Math.max(1, u.maxMp)}%"></i></div>${rushBar(game, u)}`
           : `<div>${weakText(u)}</div>`
@@ -937,6 +1006,13 @@ function updateOverlay(dt: number) {
       arrow(m.hero, '▼', p, 1.5);
       if (m.stage === 'target') arrow(g.units.filter((u) => u.side === 'dino' && u.alive)[m.target]?.id, `P${p + 1} ▼`, p, 1);
     }
+  } else if (game.variant === 'D') {
+    const g = game;
+    for (const id of g.active) {
+      const u = g.units.find((x) => x.id === id);
+      if (!u?.alive || g.x[id].ended || g.phase !== 'fight' || g.qte) continue;
+      arrow(id, u.side === 'dino' ? 'Dino turn ▼' : u.owner === null ? 'AI ▼' : `P${u.owner + 1} turn ▼`, u.owner ?? 0, 1.2);
+    }
   } else if (game.variant === 'C') {
     const g = game;
     for (const p of [0, 1] as PlayerIndex[]) {
@@ -963,28 +1039,372 @@ function updateOverlay(dt: number) {
   }
 }
 
+// ---------- Variant D: Baldur's Gate 3 turns plus quick-time actions. PROTOTYPE - throwaway. ----------
+
+let qteK = 0; // 0..1: how far the camera is in the QTE close-up (real time)
+const qteZoom = () => (game.variant === 'D' && game.qte?.kind === 'dodge' ? 0.3 : 0.55);
+
+function handleFx(f: DFx, s: Bg3State) {
+  const find = (id: string) => s.units.find((u) => u.id === id);
+  if (f.t === 'roll') {
+    const u = find(f.at);
+    const v = views.get(f.at);
+    floatText(unitPos(u, (v?.height ?? 1.5) + 0.7), `d20 ${f.text}`, f.crit ? '#ffd040' : f.hit ? '#ffffff' : '#9aa0aa', f.crit ? 20 : 15);
+  } else if (f.t === 'qte') {
+    const p = unitPos(find(f.at), 1.4);
+    floatText(p.clone().setY(2.8), f.text, f.ok ? '#ffe060' : '#ff8a7a', f.big ? 28 : 18);
+    if (f.big) {
+      burst(p, 30, new THREE.Color(6, 4.5, 1), 6, 4);
+      shake = Math.max(shake, 0.25);
+      flashAmt = Math.max(flashAmt, 0.3);
+      if (params.hitStop) hitStop = Math.max(hitStop, 0.12);
+    }
+  } else {
+    for (const u of s.units) if (u.alive) floatText(unitPos(u, (views.get(u.id)?.height ?? 1.5) + 0.4), `init ${s.x[u.id].init}`, '#ffd890', 15);
+  }
+}
+
+// Camera: frame the arena like A, lean toward the unit that acts. QTE: close-up on the Hero and the Dino.
+function cameraWantD(s: Bg3State, base: THREE.Vector3): THREE.Vector3 {
+  const q = s.qte;
+  if (q) {
+    const h = s.units.find((u) => u.id === q.hero);
+    const d = s.units.find((u) => u.id === q.dino);
+    if (h && d) return new THREE.Vector3((h.x + d.x) / 2, 1, (h.z + d.z) / 2);
+  }
+  const a = s.units.find((u) => u.id === s.active[0] && u.alive);
+  return a ? base.clone().lerp(new THREE.Vector3(a.x, 1, a.z), 0.3) : base;
+}
+
+// Floor: movement area, path preview, ground cursor, threat rings.
+function floorMesh(geo: THREE.BufferGeometry, color: THREE.Color, opacity: number) {
+  const m = new THREE.Mesh(geo, new THREE.MeshBasicNodeMaterial({ color, transparent: true, opacity, depthWrite: false }));
+  m.visible = false;
+  scene.add(m);
+  return m;
+}
+const PCOL = PLAYER_COLOR.map((c) => new THREE.Color(c));
+const flatCircle = (r: number, seg = 64) => new THREE.CircleGeometry(r, seg).rotateX(-Math.PI / 2);
+const flatRingGeo = (a: number, b: number, seg = 64) => new THREE.RingGeometry(a, b, seg).rotateX(-Math.PI / 2);
+const moveDisc = [0, 1].map((p) => floorMesh(flatCircle(1), PCOL[p], 0.1));
+const moveEdge = [0, 1].map((p) => floorMesh(flatRingGeo(0.975, 1), PCOL[p].clone().multiplyScalar(1.6), 0.75));
+const cursorMesh = [0, 1].map((p) => floorMesh(flatRingGeo(0.2, 0.28, 24), PCOL[p].clone().multiplyScalar(2.2), 0.95));
+const dotGeo = flatCircle(0.055, 8);
+const dotOk = pool(240, () => new THREE.Mesh(dotGeo, new THREE.MeshBasicNodeMaterial({ color: new THREE.Color(1.6, 2.6, 1.4) })));
+const dotBad = pool(240, () => new THREE.Mesh(dotGeo, new THREE.MeshBasicNodeMaterial({ color: new THREE.Color(2.6, 0.5, 0.3) })));
+const threatPool = pool(6, () => new THREE.Mesh(flatRingGeo(0.94, 1), new THREE.MeshBasicNodeMaterial({ color: new THREE.Color(2.4, 0.3, 0.1), transparent: true, opacity: 0.8, depthWrite: false })));
+
+function syncFloorD(s: Bg3State) {
+  dotOk.begin();
+  dotBad.begin();
+  threatPool.begin();
+  for (const p of [0, 1] as PlayerIndex[]) {
+    const pv = previewFor(s, p);
+    const show = !!pv && !s.qte;
+    moveDisc[p].visible = moveEdge[p].visible = cursorMesh[p].visible = show;
+    if (!pv || !show) continue;
+    const h = pv.hero;
+    const e = s.x[h.id];
+    const r = Math.max(0.01, e.move);
+    moveDisc[p].position.set(h.x, 0.02 + p * 0.002, h.z);
+    moveDisc[p].scale.setScalar(r);
+    moveEdge[p].position.set(h.x, 0.025 + p * 0.002, h.z);
+    moveEdge[p].scale.setScalar(r);
+    moveEdge[p].visible = e.move > 0.05;
+    const ui = s.ui[p];
+    cursorMesh[p].position.set(ui.cx, 0.035, ui.cz);
+    cursorMesh[p].scale.setScalar(pv.target ? radiusOf(pv.target) * 3 + 0.5 : 1);
+    if (pv.target) cursorMesh[p].position.set(pv.target.x, 0.035, pv.target.z);
+    if (pv.path) {
+      const pts = pv.path.pts;
+      let walked = 0;
+      for (let i = 1; i < pts.length; i++) {
+        const a = pts[i - 1];
+        const b = pts[i];
+        const l = Math.hypot(b.x - a.x, b.z - a.z);
+        for (let d = 0.12; d < l; d += 0.2) {
+          const m = walked + d <= e.move + 1e-3 ? dotOk.get() : dotBad.get();
+          m.position.set(a.x + ((b.x - a.x) * d) / l, 0.04, a.z + ((b.z - a.z) * d) / l);
+        }
+        walked += l;
+      }
+    }
+    for (const t of pv.threats) {
+      const m = threatPool.get();
+      m.position.set(t.x, 0.045, t.z);
+      m.scale.setScalar(radiusOf(t) + radiusOf(h) + 0.75);
+    }
+  }
+  dotOk.end();
+  dotBad.end();
+  threatPool.end();
+}
+
+// Portraits for the initiative bar: the top of the first sprite frame, as a data URL.
+const portraitCache = new Map<string, string>();
+function portrait(u: Unit): string {
+  const key = String(u.def);
+  const hit = portraitCache.get(key);
+  if (hit) return hit;
+  const sheet = u.side === 'hero' ? heroSheets[u.def as HeroId] : dinoSheets[u.def as DinoKind];
+  const img = sheet.color.image as unknown as { data: Uint8Array; width: number; height: number };
+  const rows = Math.round(sheet.h * (u.side === 'hero' ? 0.5 : 1));
+  const cv = document.createElement('canvas');
+  cv.width = sheet.w;
+  cv.height = rows;
+  const ctx = cv.getContext('2d')!;
+  const id = ctx.createImageData(sheet.w, rows);
+  for (let y = 0; y < rows; y++)
+    for (let x = 0; x < sheet.w; x++) {
+      const src = ((img.height - 1 - y) * img.width + x) * 4;
+      id.data.set(img.data.subarray(src, src + 4), (y * sheet.w + x) * 4);
+    }
+  ctx.putImageData(id, 0, 0);
+  const out = cv.toDataURL();
+  portraitCache.set(key, out);
+  return out;
+}
+
+const initEl = document.getElementById('initbar')!;
+const qteEl = document.getElementById('qte')!;
+const dimEl = document.getElementById('qtedim')!;
+const dbarEls = [document.getElementById('dbar0')!, document.getElementById('dbar1')!];
+const dtipEls = [document.getElementById('dtip0')!, document.getElementById('dtip1')!];
+const dHtml = ['', '', '', ''];
+const setHtml = (el: HTMLElement, i: number, html: string) => {
+  if (dHtml[i] === html) return;
+  dHtml[i] = html;
+  el.innerHTML = html;
+};
+
+function updateInitBar(s: Bg3State) {
+  if (!s.order.length) {
+    setHtml(initEl, 0, `<div class="round">Roll initiative…</div>`);
+    return;
+  }
+  const parts: string[] = [`<div class="round">Round ${s.round}</div>`];
+  for (let i = 0; i < s.order.length; ) {
+    const block = blockAt(s, i).filter((id) => s.order.indexOf(id) >= i);
+    const len = Math.max(1, block.length);
+    const cells = s.order.slice(i, i + len).map((id) => {
+      const u = s.units.find((x) => x.id === id)!;
+      const e = s.x[id];
+      const on = s.active.includes(id) && u.alive;
+      const col = u.side === 'dino' ? '#ff6a4a' : u.owner !== null ? PLAYER_COLOR[u.owner] : '#c8c8c8';
+      const tag = u.side === 'dino' ? '' : u.owner === null ? 'AI' : `P${u.owner + 1}`;
+      return `<div class="pt ${on ? 'on' : ''} ${u.alive ? '' : 'dead'} ${on && e.ended ? 'done' : ''}" style="border-color:${col}"><img src="${portrait(u)}"><div class="bar"><i style="width:${Math.round((100 * u.hp) / u.maxHp)}%"></i></div><span class="ini">${e.init}</span><span class="who" style="color:${col}">${tag}</span></div>`;
+    });
+    parts.push(len > 1 ? `<div class="grp" title="shared turn">${cells.join('')}</div>` : cells[0]);
+    i += len;
+  }
+  setHtml(initEl, 0, parts.join(''));
+}
+
+const DKEYS = [
+  { prev: 'Q', next: 'E', ok: 'Space', tgt: 'L-Shift', daring: 'F', end: 'Tab', cur: 'WASD' },
+  { prev: 'R-Shift', next: '/', ok: 'Enter', tgt: '.', daring: ';', end: "'", cur: 'arrows' },
+];
+const DPAD = { prev: 'B', next: 'X', ok: 'A', tgt: 'LB/RB', daring: 'RT', end: 'Y', cur: 'stick' };
+const pct = (p: number) => `${Math.round(p * 100)}%`;
+
+function barHtml(s: Bg3State, p: PlayerIndex): string {
+  const pad = p === 1 && input.players[1].device.startsWith('pad');
+  const k = pad ? DPAD : DKEYS[p];
+  const h = activeHeroOf(s, p);
+  if (!h) {
+    const now = s.active.map((id) => s.units.find((u) => u.id === id)!).filter((u) => u?.alive);
+    const mine = s.units.some((u) => u.side === 'hero' && u.owner === p && u.alive);
+    return `<div class="dh">P${p + 1} · ${mine ? 'waiting' : 'no Hero'} · now: ${now.map((u) => u.name).join(' + ') || '-'}</div>`;
+  }
+  const e = s.x[h.id];
+  const ui = s.ui[p];
+  const pv = previewFor(s, p);
+  const lines: string[] = [];
+  lines.push(`<div class="dh">P${p + 1} · <b>${h.name}</b> · HP ${h.hp}/${h.maxHp} · AC ${e.ac} · your turn</div>`);
+  const dot = (on: boolean) => (on ? '<b class="on">●</b>' : '<b class="off">○</b>');
+  lines.push(
+    `<div>Move <b>${meters(e.move)}</b> · Action ${dot(e.action)} · Bonus ${dot(e.bonus)} · Reaction ${dot(e.reaction)} · Snacks ${s.snacks}</div>`,
+  );
+  const btns = ACT_BAR.map((key) => {
+    const act = actOf(h, key);
+    const cd = cooldownOf(s, h, key);
+    const used = (act.cost === 'action' && !e.action) || (act.cost === 'bonus' && !e.bonus);
+    let sub = act.cost === 'bonus' ? 'bonus' : act.cost === 'action' ? 'action' : '';
+    if (act.dice && act.kind !== 'snack') sub = `${act.dice[0]}d${act.dice[1]}+${act.dice[2]}`;
+    if (key === 'daring') sub = cd ? `in ${cd}` : 'READY';
+    else if (cd) sub = `cd ${cd}`;
+    if (key === 'snack') sub = `x${s.snacks}`;
+    if (key === 'move') sub = meters(e.move);
+    const cls = ['ab', ui.sel === key ? 'sel' : '', used || cd ? 'used' : '', key === 'daring' && !cd && e.action ? 'dare' : ''].join(' ');
+    return `<span class="${cls}" data-key="${key}">${act.name}<small>${sub}</small></span>`;
+  });
+  lines.push(`<div class="abs">${btns.join('')}</div>`);
+  if (pv) {
+    let info = `<b>${pv.act.name}</b>: ${pv.act.text}`;
+    if (pv.target) info += ` · target <b>${pv.target.name}</b> (AC ${s.x[pv.target.id].ac})`;
+    if (pv.hit) info += ` · hit <b>${pct(pv.hit.p)}</b> (d20 ≥ ${pv.hit.need}: +${pv.hit.bonus}${pv.hit.mods.length ? `, ${pv.hit.mods.join(', ')}` : ''})`;
+    if (pv.shove) info += ` · shove <b>${pct(pv.shove.p)}</b> (d20+${pv.shove.bonus} vs ${pv.shove.dc})`;
+    if (pv.act.kind === 'daring' && pv.target) info += ' · <b>QTE</b>: press ok on each prompt';
+    if (pv.path) info += ` · walk ${meters(pv.path.cost)}`;
+    if (pv.why) info += ` · <span class="bad">${pv.why}</span>`;
+    if (pv.threats.length) info += ` · <span class="bad">opportunity attack: ${pv.threats.map((t) => t.name).join(', ')}</span>`;
+    lines.push(`<div class="info">${info}</div>`);
+  }
+  if (ui.msgT > 0) lines.push(`<div class="bad">${ui.msg}</div>`);
+  const mouse = p === 0 ? ' · mouse: click floor/Dino, right-click Move, click buttons' : '';
+  lines.push(`<div class="hint">[${k.cur}] cursor [${k.prev}/${k.next}] action [${k.tgt}] next Dino [${k.daring}] Daring Move [${k.ok}] ok [${k.end}] end turn${mouse}</div>`);
+  return lines.join('');
+}
+
+function tipText(s: Bg3State, p: PlayerIndex): { text: string; ok: boolean } | null {
+  const pv = previewFor(s, p);
+  if (!pv || s.qte || busyD(s, pv.hero.id)) return null;
+  if (pv.act.kind === 'move') return pv.path ? { text: `${meters(pv.path.cost)} / ${meters(s.x[pv.hero.id].move)}`, ok: pv.pathOk } : null;
+  if (!pv.target) return pv.act.target === 'dino' ? { text: 'pick a Dino', ok: false } : null;
+  const chance = pv.hit ? pct(pv.hit.p) : pv.shove ? pct(pv.shove.p) : 'QTE';
+  return { text: `${pv.act.name} ${chance}${pv.path ? ` · ${meters(pv.path.cost)}` : ''}`, ok: pv.pathOk };
+}
+const busyD = (s: Bg3State, id: string) => (s.q[id]?.length ?? 0) > 0;
+
+function updateQteDom(s: Bg3State) {
+  const q = s.qte;
+  dimEl.style.opacity = String(qteK * 0.85);
+  if (!q) {
+    qteEl.style.display = 'none';
+    return;
+  }
+  const h = s.units.find((u) => u.id === q.hero);
+  const d = s.units.find((u) => u.id === q.dino);
+  const mid = h && d ? new THREE.Vector3((h.x + d.x) / 2, 1.2, (h.z + d.z) / 2) : new THREE.Vector3();
+  const sp = toScreen(mid);
+  dimEl.style.background = `radial-gradient(circle at ${sp.x}px ${sp.y}px, rgba(0,0,0,0) 90px, rgba(0,0,0,0.85) ${Math.round(Math.min(innerWidth, innerHeight) * 0.45)}px)`;
+  const v = qteView(q);
+  const pad = q.owner === 1 && input.players[1].device.startsWith('pad');
+  const key = q.owner === null ? 'AI' : q.owner === 0 ? 'SPACE / click' : pad ? 'A' : 'ENTER';
+  const col = q.owner === null ? '#c8c8c8' : PLAYER_COLOR[q.owner];
+  let body = '';
+  if (v.kind === 'ring') {
+    const size = 56 + Math.max(0, v.ring) * 170;
+    body = `<div class="qstage"><div class="qtarget"></div><div class="qring" style="width:${size}px;height:${size}px;border-color:${v.inWindow ? '#ffffff' : col}"></div><div class="qkey">${key}</div></div>`;
+  } else if (v.kind === 'marker') {
+    body = `<div class="qbar"><div class="qzone" style="left:${(0.5 - v.zone) * 100}%;width:${v.zone * 200}%"></div><div class="qeye">◉</div><div class="qmark" style="left:${v.marker * 100}%;background:${v.inWindow ? '#fff' : col}"></div></div><div class="qtime"><i style="width:${v.timeLeft * 100}%"></i></div><div class="qkey">${key}</div>`;
+  } else if (v.kind === 'mash') {
+    body = `<div class="qkey big">${key} x${QTE_TUNE.mashNeed}</div><div class="qfill"><i style="width:${v.mash * 100}%"></i></div><div class="qtime"><i style="width:${v.timeLeft * 100}%"></i></div>`;
+  } else if (v.text) body = `<div class="qres ${v.ok ? 'ok' : 'bad'}">${v.text}</div>`;
+  qteEl.style.display = 'block';
+  qteEl.style.left = `${sp.x}px`;
+  qteEl.style.top = `${Math.max(120, sp.y - 40)}px`;
+  qteEl.style.color = col;
+  qteEl.innerHTML = `<div class="qt">${v.title} <small>${v.step}${q.owner === null ? ' · AI' : ` · P${q.owner + 1}`}</small></div><div class="ql">${v.kind ? v.label : ''}</div>${body}`;
+}
+
+function updateHudD() {
+  const on = game.variant === 'D';
+  initEl.style.display = on ? 'flex' : 'none';
+  for (const el of dbarEls) el.style.display = on ? el.style.display : 'none';
+  for (const el of dtipEls) el.style.display = 'none';
+  if (!on) {
+    qteEl.style.display = 'none';
+    dimEl.style.opacity = '0';
+    return;
+  }
+  const s = game as Bg3State;
+  updateInitBar(s);
+  updateQteDom(s);
+  for (const p of [0, 1] as PlayerIndex[]) {
+    const el = dbarEls[p];
+    const show = (p === 0 || input.players[1].joined) && s.phase === 'fight' && !s.qte;
+    el.style.display = show ? 'block' : 'none';
+    if (show) setHtml(el, 1 + p, barHtml(s, p));
+    const tip = show ? tipText(s, p) : null;
+    if (tip) {
+      const ui = s.ui[p];
+      const pv = previewFor(s, p)!;
+      const at = pv.target ? new THREE.Vector3(pv.target.x, 0, pv.target.z) : new THREE.Vector3(ui.cx, 0, ui.cz);
+      const sp = toScreen(at);
+      const t = dtipEls[p];
+      t.style.display = 'block';
+      t.style.left = `${sp.x}px`;
+      t.style.top = `${sp.y + 16}px`;
+      t.style.color = tip.ok ? PLAYER_COLOR[p] : '#ff7a6a';
+      t.textContent = tip.text;
+    }
+  }
+}
+
+// Mouse (P1): the ground cursor follows the mouse on the floor. Left click: ok. Right click: back to Move.
+const raycaster = new THREE.Raycaster();
+const floorPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
+function floorAt(e: MouseEvent): THREE.Vector3 | null {
+  const ndc = new THREE.Vector2((e.clientX / innerWidth) * 2 - 1, -(e.clientY / innerHeight) * 2 + 1);
+  raycaster.setFromCamera(ndc, camera);
+  const hit = new THREE.Vector3();
+  return raycaster.ray.intersectPlane(floorPlane, hit);
+}
+renderer.domElement.addEventListener('pointermove', (e) => {
+  if (game?.variant !== 'D') return;
+  const p = floorAt(e);
+  if (p) uiPointer(game, 0, p.x, p.z);
+});
+renderer.domElement.addEventListener('pointerdown', (e) => {
+  if (game?.variant !== 'D') return;
+  if (game.qte) {
+    if (e.button === 0 && game.qte.owner === 0) mouseQtePress = true;
+    return;
+  }
+  const p = floorAt(e);
+  if (p) uiPointer(game, 0, p.x, p.z);
+  if (e.button === 0) uiConfirm(game, 0);
+  else if (e.button === 2) uiCancel(game, 0);
+});
+renderer.domElement.addEventListener('contextmenu', (e) => e.preventDefault());
+dbarEls[0].addEventListener('pointerdown', (e) => {
+  const key = (e.target as HTMLElement).closest('[data-key]')?.getAttribute('data-key');
+  if (key && game.variant === 'D') uiSelect(game, 0, key as (typeof ACT_BAR)[number]);
+  e.preventDefault();
+});
+
 // ---------- Scene sync ----------
 
 const camTarget = new THREE.Vector3(0, 1, 0.3);
 
 function syncScene(dt: number, t: number) {
+  // Variant D: world time slows during a QTE (look only; the rules wait for the QTE).
+  const qteOn = game.variant === 'D' && !!game.qte;
+  qteK += ((qteOn ? 1 : 0) - qteK) * (1 - Math.exp(-dt * (qteOn ? 9 : 5)));
+  const wdt = qteOn ? dt * QTE_TUNE.slow : dt;
   const ids = new Set(game.units.map((u) => u.id));
   for (const v of [...views.values()]) if (!ids.has(v.id)) removeView(v);
   const s = params.pixelScale;
   for (const u of game.units) {
     const v = views.get(u.id) ?? createView(u);
-    const px = u.x + u.ox;
-    const pz = u.z + u.oz;
+    let px = u.x + u.ox;
+    let pz = u.z + u.oz;
+    let py = 0;
     const moving = Math.hypot(u.x - v.lastX, u.z - v.lastZ) > 0.2 * dt;
     v.lastX = u.x;
     v.lastZ = u.z;
-    v.anim += dt;
+    v.anim += wdt;
+    if (game.variant === 'D') {
+      py = game.lift[u.id] ?? 0;
+      // Dino Ride: after the first good press the Hero sits on the Dino's back until a miss.
+      const q = game.qte;
+      if (q && q.kind === 'ride' && q.hero === u.id && q.results.length > 0 && !q.results.includes(false)) {
+        const d = game.units.find((x) => x.id === q.dino);
+        const dv = d && views.get(d.id);
+        if (d && dv) {
+          px = d.x - 0.15;
+          pz = d.z + 0.05;
+          py = dv.height * 0.45 + Math.abs(Math.sin(v.anim * 9)) * 0.15;
+        }
+      }
+    }
     if (u.side === 'hero') {
       const seq = moving ? HERO_WALK : HERO_IDLE;
       v.frame.value = seq[Math.floor(v.anim * (moving ? 8 : 2)) % seq.length];
     } else v.frame.value = Math.floor(v.anim * 2) % 2;
     const jitter = u.side === 'dino' && u.status.endsWith('!') ? Math.sin(t * 60) * 0.04 : 0;
-    v.b.mesh.position.set(Math.round(px / s) * s + jitter, 0, Math.round(pz / s) * s);
+    v.b.mesh.position.set(Math.round(px / s) * s + jitter, py, Math.round(pz / s) * s);
     v.b.mesh.scale.set(v.b.sheet.w * s * u.facing * v.artFacing * v.scale, v.b.sheet.h * s * v.scale, 1);
     v.b.mesh.rotation.z = u.alive ? 0 : (Math.PI / 2) * 0.95 * -u.facing * v.artFacing;
     // Emissive: hit flash, Break glow (purple pulse), windup glow (red), charge glow (gold).
@@ -1017,7 +1437,9 @@ function syncScene(dt: number, t: number) {
     v.ring.visible = u.alive;
     v.ownerRing.visible = u.alive && u.side === 'hero' && u.owner !== null;
     if (u.owner !== null) v.ownerMat.color.set(PLAYER_COLOR[u.owner]).multiplyScalar(1.5);
-    const active = game.variant === 'A' && (game.waiting.includes(u.id) || game.action?.actor === u.id);
+    const active =
+      (game.variant === 'A' && (game.waiting.includes(u.id) || game.action?.actor === u.id)) ||
+      (game.variant === 'D' && game.phase === 'fight' && game.active.includes(u.id) && !game.x[u.id].ended);
     const k = active ? 1 + 0.12 * Math.sin(t * 8) : 1;
     v.ring.scale.setScalar(k);
     v.ownerRing.scale.setScalar(k);
@@ -1039,6 +1461,12 @@ function syncScene(dt: number, t: number) {
       if (sh.kind === 'trap' || sh.kind === 'bola') m.position.y += Math.sin(k * Math.PI) * 1.2;
       (m.material as THREE.MeshBasicNodeMaterial).color.copy(SHOT_COLOR[sh.kind]);
     }
+  } else if (game.variant === 'D') {
+    for (const p of game.shots) {
+      const m = shotPool.get();
+      m.position.set(p.x, 1, p.z);
+      (m.material as THREE.MeshBasicNodeMaterial).color.copy(SHOT_COLOR[p.kind] ?? SHOT_COLOR.arrow);
+    }
   } else if (game.variant === 'B' || game.variant === 'C') {
     for (const p of game.projectiles) {
       if (p.delay > 0) continue;
@@ -1052,7 +1480,7 @@ function syncScene(dt: number, t: number) {
   zoneFillPool.begin();
   trapPool.begin();
   if (game.variant !== 'A') {
-    for (const z of game.variant === 'B' ? dangerZones(game) : dangerZonesC(game)) {
+    for (const z of game.variant === 'B' ? dangerZones(game) : game.variant === 'C' ? dangerZonesC(game) : game.zones) {
       const a = zonePool.get();
       a.position.set(z.x, 0.04, z.z);
       a.scale.setScalar(z.r);
@@ -1073,13 +1501,13 @@ function syncScene(dt: number, t: number) {
   // Sparks.
   for (const sp of sparks) {
     if (!sp.mesh.visible) continue;
-    sp.life -= dt;
+    sp.life -= wdt;
     if (sp.life <= 0) {
       sp.mesh.visible = false;
       continue;
     }
-    sp.v.y -= 9 * dt;
-    sp.mesh.position.addScaledVector(sp.v, dt);
+    sp.v.y -= 9 * wdt;
+    sp.mesh.position.addScaledVector(sp.v, wdt);
     if (sp.mesh.position.y < 0.04) {
       sp.mesh.position.y = 0.04;
       sp.v.multiplyScalar(0.5);
@@ -1095,7 +1523,7 @@ function syncScene(dt: number, t: number) {
 
   // Camera: one shared camera. A frames the arena. B and C follow the player-owned Heroes.
   let want = new THREE.Vector3(0, 1, 0.3);
-  if (game.variant !== 'A') {
+  if (game.variant === 'B' || game.variant === 'C') {
     // Owned Heroes count three times, so the camera leans toward the players but keeps the fight in view.
     const c = new THREE.Vector3();
     let w = 0;
@@ -1108,12 +1536,13 @@ function syncScene(dt: number, t: number) {
     c.divideScalar(Math.max(1, w));
     want = new THREE.Vector3(c.x * 0.6, 1, c.z * 0.4);
   }
+  if (game.variant === 'D') want = cameraWantD(game, want);
   punch = Math.max(0, punch - dt * 2.2);
   const pk = punch * punch;
   want.lerp(new THREE.Vector3(punchPos.x, 1, punchPos.z), pk * 0.45);
-  camTarget.lerp(want, 1 - Math.exp(-dt * (punch > 0 ? 10 : 4)));
+  camTarget.lerp(want, 1 - Math.exp(-dt * (punch > 0 || qteOn ? 10 : 4)));
   const pitch = THREE.MathUtils.degToRad(params.pitch);
-  const fov = params.fov * (1 - 0.22 * pk);
+  const fov = params.fov * (1 - 0.22 * pk) * (1 - qteZoom() * qteK);
   const dist = params.viewHeight / 2 / Math.tan(THREE.MathUtils.degToRad(params.fov) / 2);
   shake = Math.max(0, shake - dt * 0.9);
   const sh = shake * params.shake;
@@ -1129,11 +1558,15 @@ function syncScene(dt: number, t: number) {
   camera.updateProjectionMatrix();
   const forward = camera.getWorldDirection(new THREE.Vector3());
   let focusAt = camTarget.clone();
-  if (game.variant !== 'A') {
+  if (game.variant === 'B' || game.variant === 'C') {
     const p1 = game.units.find((u) => u.owner === 0);
     if (p1) focusAt = new THREE.Vector3(p1.x, 1, p1.z);
   }
   U.focus.value = focusAt.sub(camera.position).dot(forward) + params.focusOffset;
+  // QTE: only the action stays sharp; the rest of the arena blurs (and darkens, see #qtedim).
+  U.focalLength.value = params.focalLength * (1 - 0.7 * qteK);
+  U.bokeh.value = params.bokehScale * (1 + 0.8 * qteK);
+  if (game.variant === 'D') syncFloorD(game);
 
   for (const b of billboards) {
     b.mesh.rotation.y = Math.atan2(camera.position.x - b.mesh.position.x, camera.position.z - b.mesh.position.z);
@@ -1185,6 +1618,30 @@ const onChange = () => applyParams();
   const f = gui.addFolder('Combat');
   f.add(params, 'hitStop').name('hit-stop');
   f.add(params, 'shake', 0, 3, 0.1).name('screen shake');
+}
+{
+  // Variant D: party control and QTE tuning. PROTOTYPE - throwaway.
+  const f = gui.addFolder("D (BG3): party + QTE");
+  f.add(party, 'ai')
+    .name('AI plays other Heroes (&ai=1)')
+    .onChange(() => {
+      if (party.ai) url.searchParams.set('ai', '1');
+      else url.searchParams.delete('ai');
+      history.replaceState(null, '', url);
+      if (variant === 'D') newGame();
+    });
+  f.add(QTE_TUNE, 'window', 60, 700, 10).name('QTE press window (ms)');
+  f.add(QTE_TUNE, 'dodgeWindow', 60, 700, 10).name('Dodge window (ms)');
+  f.add(QTE_TUNE, 'ringLead', 300, 2000, 50).name('ring close time (ms)');
+  f.add(QTE_TUNE, 'dodgeLead', 200, 1500, 50).name('Dodge ring time (ms)');
+  f.add(QTE_TUNE, 'markerPeriod', 400, 3000, 50).name('Eye Shot sweep (ms)');
+  f.add(QTE_TUNE, 'mashNeed', 2, 15, 1).name('mash presses');
+  f.add(QTE_TUNE, 'mashTime', 500, 4000, 50).name('mash time (ms)');
+  f.add(QTE_TUNE, 'slow', 0.05, 1, 0.05).name('QTE slow motion (world)');
+  f.add(QTE_TUNE, 'aiRate', 0, 1, 0.05).name('AI QTE success rate');
+  f.add(D_TUNE, 'daringCd', 1, 10, 1).name('Daring Move cooldown (turns)');
+  f.add(D_TUNE, 'aiThink', 0, 2, 0.05).name('AI think time (s)');
+  f.add(D_TUNE, 'dinoDmg', 0.5, 3, 0.05).name('Dino damage x');
 }
 {
   const f = gui.addFolder('Camera');
