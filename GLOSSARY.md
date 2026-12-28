@@ -8,6 +8,14 @@ A game about four prehistoric heroes who own a bar and hunt dinosaurs for the in
 The bar the Heroes own. It is their home base and the reason they hunt.
 _Avoid_: Tavern, pub, base
 
+**Guest**:
+A person who visits the Cavebar and can give the Heroes Quests.
+_Avoid_: Customer, patron, client, visitor
+
+**Quest**:
+A task a Guest gives the Heroes, usually to bring back certain Ingredients, with a reward.
+_Avoid_: Mission, job, order, request, contract
+
 **Hero**:
 One of the four playable characters who own the Cavebar.
 _Avoid_: Caveman, viking, character, party member
