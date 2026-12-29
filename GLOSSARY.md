@@ -25,12 +25,24 @@ The four Heroes as one group on a Hunt.
 _Avoid_: Team, squad
 
 **Hunt**:
-One trip from the Cavebar into a Lair and back. It is the main gameplay.
+One trip from the Cavebar through the Wilds into a Lair and back. It is the main gameplay.
 _Avoid_: Run, mission, expedition, raid
+
+**Wilds**:
+The outdoor land between the Cavebar and the Lairs.
+_Avoid_: Open world, overworld, map
 
 **Lair**:
 The place where dinosaurs live and where a Hunt happens.
 _Avoid_: Dungeon, level, map
+
+**Campfire**:
+The one place in a Lair where the Party can rest during a Hunt.
+_Avoid_: Camp, checkpoint, save point
+
+**Gathering Spot**:
+A place in a Lair where a Hero with the right Role can collect an Ingredient.
+_Avoid_: Node, resource point, harvest point
 
 **Dino**:
 An enemy creature in a Lair.
@@ -51,6 +63,14 @@ _Avoid_: Block, parry, evade
 **Encounter**:
 One fight between the Party and one or more Dinos.
 _Avoid_: Battle, fight, combat
+
+**Surprise**:
+The state of Dinos that the Party attacks before they see it. They lose their first turn in the Encounter.
+_Avoid_: Ambush, sneak attack, first strike
+
+**Bonus Board**:
+The conditions shown at the start of an Encounter that improve the dropped Ingredients when the Party meets them.
+_Avoid_: Challenges, achievements, objectives
 
 **Ingredient**:
 An item the Party brings back from a Hunt for use in the Cavebar. A Dino drops it, or the Party gathers it in a Lair.
