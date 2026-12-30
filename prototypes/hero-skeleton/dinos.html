@@ -14,6 +14,7 @@
       #panel button { font: inherit; color: inherit; background: rgba(255, 220, 160, 0.12); border: 0; border-radius: 4px; padding: 4px 9px; cursor: pointer; margin-right: 4px; }
       #panel button.on { background: #d89a3c; color: #1a1008; }
       #dodge { position: fixed; bottom: 76px; left: 50%; transform: translateX(-50%); font-size: 20px; font-weight: bold; text-shadow: 0 2px 4px #000; }
+      #names span { position: fixed; transform: translateX(-50%); white-space: nowrap; font-size: 14px; font-weight: bold; text-shadow: 0 1px 3px #000; pointer-events: none; }
       #pill { position: fixed; bottom: 18px; left: 50%; transform: translateX(-50%); display: flex; align-items: center; gap: 10px; padding: 6px 8px; background: rgba(20, 16, 12, 0.88); border: 1px solid rgba(255, 220, 160, 0.3); border-radius: 999px; user-select: none; }
       #pill button { width: 30px; height: 30px; border: 0; border-radius: 50%; background: rgba(255, 220, 160, 0.12); color: inherit; font: inherit; font-size: 16px; cursor: pointer; }
       #label { min-width: 340px; text-align: center; }
@@ -38,6 +39,7 @@
     <div id="panel"></div>
     <div id="note"></div>
     <div id="dodge"></div>
+    <div id="names"></div>
     <div id="touch">
       <button data-key="Tab">Next</button>
       <button data-key="KeyR">Turn</button>

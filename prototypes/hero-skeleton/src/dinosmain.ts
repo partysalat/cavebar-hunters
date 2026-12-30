@@ -16,7 +16,8 @@ import { pixelTexture } from './tex.ts';
 import { dinos, type Dino, type Look } from './dinos.ts';
 import { heroes3d, WEAPONS3 } from './heroes3d.ts';
 import { anim3, pose3, steps, type DinoAnim } from './dinoanims.ts';
-import { drawTurned, FRAME8, type Face } from './heroes8.ts';
+import { drawTurned, drawWithFace, FRAME8, faceStats, type Face } from './heroes8.ts';
+import { blinks, EXPR, EXPRS, LINES, said, speech, STYLES, type Expr, type Style, type Talk } from './faces.ts';
 import { guests, NONE } from './guests.ts';
 import type { Job } from './dinoworker.ts';
 
@@ -28,7 +29,11 @@ const url = new URL(location.href);
 const q = (k: string, d: string) => url.searchParams.get(k) ?? d;
 const state = {
   variant: q('variant', 'A') as VariantKey,
-  cast: q('cast', 'all') as 'all' | 'flat' | 'heroes' | 'guests',
+  cast: q('cast', 'all') as 'all' | 'flat' | 'heroes' | 'guests' | 'faces' | 'sheet', // faces, sheet: JK-22
+  style: q('style', 'C') as Style,
+  expr: q('expr', 'calm') as Expr,
+  talk: q('talk', 'off') as Talk,
+  blink: q('blink', 'on') as 'on' | 'off',
   face: q('face', 'cheat') as Face, // how the head looks in the exact side view (JK-24)
   views: q('views', '4') as '4' | '2' | '8', // drawn directions in the 2D scene. 8 = flat drawings on 3D joints, not mirrored
   anim: q('anim', 'idle') as DinoAnim,
@@ -41,8 +46,11 @@ const state = {
 };
 if (!(state.variant in VARIANTS)) state.variant = 'A';
 if (!['wrap', 'cheat', 'side'].includes(state.face)) state.face = 'cheat';
+if (!(state.style in STYLES)) state.style = 'C';
+if (!(state.expr in EXPR)) state.expr = 'calm';
 const RES = 96;
-const turned = () => state.cast === 'guests' || (state.cast === 'flat' && state.views === '8');
+const withFaces = () => state.cast === 'faces' || state.cast === 'sheet';
+const turned = () => state.cast === 'guests' || withFaces() || (state.cast === 'flat' && state.views === '8');
 
 // ---------- Renderer and scene: style A + camera C of the diorama prototype ----------
 
@@ -73,6 +81,7 @@ floor.receiveShadow = true;
 scene.add(floor);
 const rockTex = rockTexture(64);
 const rockMat = envMat(rockTex, 1, 1);
+const rocks: THREE.Mesh[] = [];
 for (const [r, x, z, seed] of [[1.3, 5, -3.5, 1], [0.6, 6.3, -1.8, 2], [0.8, -6.5, -4.3, 3], [1.5, 0.5, -5.4, 8], [1.2, -3, -5.2, 9]]) {
   const geo = new THREE.DodecahedronGeometry(r, 1);
   const p = geo.attributes.position as THREE.BufferAttribute;
@@ -86,6 +95,7 @@ for (const [r, x, z, seed] of [[1.3, 5, -3.5, 1], [0.6, 6.3, -1.8, 2], [0.8, -6.
   m.position.set(x, r * 0.3, z);
   m.castShadow = m.receiveShadow = true;
   scene.add(m);
+  rocks.push(m);
 }
 scene.add(new THREE.HemisphereLight('#dfe4f4', '#a08c78', 2.7));
 const sun = new THREE.DirectionalLight('#ffe6c4', 2.4);
@@ -195,6 +205,7 @@ interface Actor {
   sprite: Sprite | null;
   shown: string;
   size: string;
+  expr?: Expr; // fixed expression in the sheet
 }
 function actor(dino: Dino | null, x: number, z: number, heading: number, old = 0, is2d = false): Actor {
   const frame = !dino && turned() ? FRAME8 : HERO_FRAME; // the first picture of a Dino or 3D Hero brings its own size
@@ -249,8 +260,10 @@ function build(keep = true) {
   const [nicker, cap, honey, boss] = dinos(state.look, +state.boss);
   const is2d = state.cast === 'flat';
   actors =
-    state.cast === 'guests'
-      ? HEROES.map((_, i) => actor(null, i < 4 ? -4.8 + i * 3.2 : -3.2 + (i - 4) * 3.2, i < 4 ? 3.9 : 0.9, i % 2 ? 180 : 0, i))
+    state.cast === 'sheet'
+      ? EXPRS.flatMap((expr, col) => [0, 1, 2, 3].map((row) => ({ ...actor(null, -8.05 + col * 2.3, -4.1 + row * 2.75, 90, row), expr })))
+      : state.cast === 'guests' || state.cast === 'faces'
+      ? HEROES.map((_, i) => actor(null, i < 4 ? -4.8 + i * 3.2 : -3.2 + (i - 4) * 3.2, i < 4 ? 3.9 : 0.9, state.cast === 'faces' ? (i % 2 ? 135 : 45) : i % 2 ? 180 : 0, i))
       : state.cast !== 'heroes'
       ? [
           ...party.map((h, i) => actor(is2d ? null : h, -7.4 + i * 2.2, 3.3, [30, 60, 60, 30][i], i)),
@@ -321,8 +334,12 @@ function showDino(a: Actor, name: DinoAnim, t: number): 1 | -1 {
 // ---------- UI ----------
 
 const $ = (id: string) => document.getElementById(id)!;
-const rows: [string, keyof typeof state, [string, string][]][] = [
-  ['Scene (C)', 'cast', [['all', 'All 3D'], ['flat', 'All 2D'], ['heroes', 'Heroes 2D + 3D'], ['guests', 'Heroes + Guests']]],
+const allRows: [string, keyof typeof state, [string, string][]][] = [
+  ['Scene (C)', 'cast', [['faces', 'Faces'], ['sheet', 'All expressions'], ['all', 'All 3D'], ['flat', 'All 2D'], ['heroes', 'Heroes 2D + 3D'], ['guests', 'Heroes + Guests']]],
+  ['Face style (Q / E)', 'style', Object.entries(STYLES).map(([k, v]) => [k, `${k}: ${v}`])],
+  ['Expression (N)', 'expr', EXPRS.map((k) => [k, EXPR[k].name])],
+  ['Speech (M)', 'talk', [['off', 'Off'], ['loop', 'Open and close'], ['shapes', 'Mouth shapes']]],
+  ['Blinking (B)', 'blink', [['on', 'On'], ['off', 'Off']]],
   ['Side view head (Q / E)', 'face', [['wrap', 'Before'], ['cheat', 'Turned to camera (chosen)'], ['side', 'Own drawing']]],
   ['Animation', 'anim', [['idle', 'Idle (1)'], ['walk', 'Walk (2)'], ['attack', 'Big attack (3)']]],
   ['Attack warning', 'warn', [['pose', 'Pose only'], ['flash', '+ Flash'], ['zone', '+ Ground area'], ['both', '+ Both']]],
@@ -332,17 +349,19 @@ const rows: [string, keyof typeof state, [string, string][]][] = [
   ['Turn around (T)', 'turn', [['on', 'On'], ['off', 'Off']]],
   ['Camera', 'zoom', [['game', 'Game'], ['close', 'Close-up (Z)']]],
 ];
+const FACE_ROWS = ['style', 'expr', 'talk', 'blink'];
+const rowsNow = () => allRows.filter(([, k]) => (state.cast === 'sheet' ? ['cast', 'style', 'talk'].includes(k) : state.cast === 'faces' ? ['cast', 'anim', 'turn', 'zoom', ...FACE_ROWS].includes(k) : !FACE_ROWS.includes(k)));
 function set(k: string, v: string) {
   const from = state.cast;
   (state as any)[k] = v;
   if (k === 'look' || k === 'boss' || k === 'views') build();
-  if (k === 'cast' && v !== from) build(![v, from].some((x) => x === 'heroes' || x === 'guests')); // 2D and 3D swap in place
+  if (k === 'cast' && v !== from) build([v, from].every((x) => x === 'all' || x === 'flat')); // 2D and 3D swap in place
   if (k === 'anim') for (const a of actors) a.clock = 0;
   refresh();
 }
 function refresh() {
   $('panel').replaceChildren(
-    ...rows.flatMap(([label, k, opts]) => {
+    ...rowsNow().flatMap(([label, k, opts]) => {
       const l = document.createElement('span');
       l.textContent = label;
       const box = document.createElement('div');
@@ -360,12 +379,15 @@ function refresh() {
   try {
     history.replaceState(null, '', url);
   } catch {}
-  $('label').textContent = state.cast === 'guests' ? FACES[state.face] : state.cast === 'flat' ? VIEWS[state.views] : `${state.variant} (${VARIANTS[state.variant]})`;
+  $('names').style.display = state.cast === 'sheet' ? '' : 'none';
+  for (const m of rocks) m.visible = state.cast !== 'sheet';
+  $('label').textContent = withFaces() ? `${state.style} (${STYLES[state.style]})` : state.cast === 'guests' ? FACES[state.face] : state.cast === 'flat' ? VIEWS[state.views] : `${state.variant} (${VARIANTS[state.variant]})`;
 }
 const VIEWS = { '4': '2D: 4 directions, mirrored', '8': '2D + 3D: 8 directions, no mirror', '2': '2D: 2 directions, front only' };
 const FACES: Record<Face, string> = { wrap: 'Side view: before', cheat: 'Side view: head turned to the camera', side: 'Side view: own drawing' };
 const FACE_KEYS: Face[] = ['wrap', 'cheat', 'side'];
-const cycle = (d: number) => state.cast === 'guests' ? set('face', FACE_KEYS[(FACE_KEYS.indexOf(state.face) + d + 3) % 3]) : state.cast === 'flat' ? set('views', '482'[('482'.indexOf(state.views) + d + 3) % 3]) : set('variant', 'ABC'[('ABC'.indexOf(state.variant) + d + 3) % 3]);
+const turnTo = <T,>(list: T[], now: T, d = 1): T => list[(list.indexOf(now) + d + list.length) % list.length];
+const cycle = (d: number) => withFaces() ? set('style', turnTo(Object.keys(STYLES) as Style[], state.style, d)) : state.cast === 'guests' ? set('face', FACE_KEYS[(FACE_KEYS.indexOf(state.face) + d + 3) % 3]) : state.cast === 'flat' ? set('views', '482'[('482'.indexOf(state.views) + d + 3) % 3]) : set('variant', 'ABC'[('ABC'.indexOf(state.variant) + d + 3) % 3]);
 $('prev').onclick = () => cycle(-1);
 $('next').onclick = () => cycle(1);
 
@@ -401,7 +423,10 @@ function press(code: string, shift = false) {
   if (code === 'KeyV') set('cones', state.cones === 'on' ? 'off' : 'on');
   if (code === 'KeyT') set('turn', state.turn === 'on' ? 'off' : 'on');
   if (code === 'KeyZ') set('zoom', state.zoom === 'game' ? 'close' : 'game');
-  if (code === 'KeyC') set('cast', { all: 'flat', flat: 'heroes', heroes: 'guests', guests: 'all' }[state.cast]);
+  if (code === 'KeyC') set('cast', { all: 'flat', flat: 'heroes', heroes: 'guests', guests: 'faces', faces: 'sheet', sheet: 'all' }[state.cast]);
+  if (code === 'KeyN' && state.cast === 'faces') set('expr', turnTo(EXPRS, state.expr, shift ? -1 : 1));
+  if (code === 'KeyM' && withFaces()) set('talk', turnTo<Talk>(['off', 'loop', 'shapes'], state.talk));
+  if (code === 'KeyB' && withFaces()) set('blink', state.blink === 'on' ? 'off' : 'on');
   if (code === 'KeyX') {
     const id = actors[active].dino?.id ?? HEROES[actors[active].old].id;
     if (id in weapons) {
@@ -409,14 +434,14 @@ function press(code: string, shift = false) {
       build();
     } else verdict('Only Heroes have weapons', '#e8e2d4');
   }
-  if (code === 'KeyR') {
-    const a = actors[active]; // turn until another direction is drawn
-    for (let i = 0; i < 8; i++) {
-      a.heading = norm(a.heading + 45);
-      if (drawnYaw(a) !== a.yaw) break;
-    }
-  }
-  if (code === 'KeyF') Object.assign(actors[active], { attacking: true, clock: 0 });
+  const chosen = state.cast === 'sheet' ? actors : [actors[active]]; // the sheet turns and attacks as one
+  if (code === 'KeyR')
+    for (const a of chosen) // turn until another direction is drawn
+      for (let i = 0; i < 8; i++) {
+        a.heading = norm(a.heading + 45);
+        if (drawnYaw(a) !== a.yaw) break;
+      }
+  if (code === 'KeyF') for (const a of chosen) Object.assign(a, { attacking: true, clock: 0 });
   if (code === 'Space') dodge();
   if (code === 'Tab') active = (active + (shift ? actors.length - 1 : 1)) % actors.length;
 }
@@ -501,7 +526,14 @@ function frame() {
       if (a.attacking && a.clock >= dur) a.attacking = false;
       const sec = a.clock % (name === 'attack' ? dur + 0.8 : dur);
       const [n2, s2] = sec < dur ? ([name, sec] as const) : (['idle', 0] as const);
-      show(a, (turned() ? drawTurned(h, w, a.yaw, n2, s2, RES, state.face) : draw('A', h, w, view, n2, s2, RES)) as Sprite);
+      if (withFaces()) {
+        // The selected character speaks. In the sheet, all of them do. Walking, speech and blinking run on their own clocks.
+        const now = performance.now() / 1000;
+        const mouth = state.cast === 'sheet' || i === active ? speech(state.talk, LINES[h.id], now) : undefined;
+        const still = state.cast === 'sheet' && n2 === 'idle'; // 32 characters at once: only the faces move
+        const pic = drawWithFace(h, w, a.yaw, n2, still ? 0 : s2, RES, { style: state.style, expr: a.expr ?? state.expr, mouth, blink: state.blink === 'on' && blinks(now, a.old + (a.expr ? EXPRS.indexOf(a.expr) * 4 : 0)) }, a.shown);
+        if (pic) show(a, pic as Sprite);
+      } else show(a, (turned() ? drawTurned(h, w, a.yaw, n2, s2, RES, state.face) : draw('A', h, w, view, n2, s2, RES)) as Sprite);
       dirs.push(!turned() && a.yaw > 90 && a.yaw < 270 ? -1 : 1);
     } else {
       const fight = !moving && (a.attacking || state.anim === 'attack');
@@ -540,7 +572,11 @@ function frame() {
     a.proxy.position.copy(a.mesh.position);
     a.proxy.rotation.y = Math.atan2(sun.position.x, sun.position.z);
   });
-  if (performance.now() > verdictUntil) $('dodge').textContent = '';
+  if (performance.now() > verdictUntil) {
+    const line = state.cast === 'faces' && state.talk !== 'off' ? LINES[HEROES[actors[active].old].id] : '';
+    $('dodge').textContent = line.slice(0, said(line, performance.now() / 1000) + 1); // only to judge the mouth. JK-23 decides how speech looks.
+    $('dodge').style.color = '#e8e2d4';
+  }
 
   // The camera height follows the window, so one sprite pixel is a whole number of screen pixels: 2 at 1080p.
   const H = surface.height;
@@ -550,7 +586,7 @@ function frame() {
   const dist = viewH / 2 / Math.tan(THREE.MathUtils.degToRad(FOV) / 2);
   const cur = actors[active];
   const tall = cur.dino?.id === 'boss' ? 1.9 : 0.8;
-  target.lerp(new THREE.Vector3(state.zoom === 'game' && !narrow ? cur.x * 0.15 : cur.x, state.zoom === 'game' ? 0.8 : tall, state.zoom === 'game' ? 0 : cur.z - 0.5), 1 - Math.exp(-dt * 5));
+  target.lerp(new THREE.Vector3(state.zoom === 'game' && !narrow ? (state.cast === 'sheet' ? 0 : cur.x * 0.15) : cur.x, state.zoom === 'game' ? 0.8 : tall, state.zoom === 'game' ? (state.cast === 'sheet' ? -0.7 : 0) : cur.z - 0.5), 1 - Math.exp(-dt * 5));
   camera.position.set(target.x, target.y + Math.sin(PITCH) * dist, target.z + Math.cos(PITCH) * dist);
   camera.lookAt(target);
   camera.near = dist * 0.3;
@@ -561,9 +597,22 @@ function frame() {
   focus.value = dist - (state.zoom === 'game' ? 0 : 0.5);
   if (flat) drawFlat(H / viewH);
   else pipeline.render();
+  if (state.cast === 'sheet') EXPRS.forEach((_, col) => {
+    const a = actors[col * 4 + 3];
+    const [x, y] = toScreen(a.x, 0, a.z);
+    Object.assign(($('names').children[col] as HTMLElement).style, { left: `${(x / surface.width) * innerWidth}px`, top: `${(y / surface.height) * innerHeight + 14}px` });
+  });
 
   const d = cur.dino;
-  $('hud').textContent =
+  const each = (ms: number, n: number) => (n ? (ms / n).toFixed(1) : '-');
+  const drawn = `drawn: ${faceStats.bodies} bodies (${each(faceStats.bodyMs, faceStats.bodies)} ms each), ${faceStats.patches} faces (${each(faceStats.patchMs, faceStats.patches)} ms each)`;
+  if (state.cast === 'sheet')
+    $('hud').textContent = `PROTOTYPE - throwaway (JK-22) · ${fps.toFixed(0)} fps · ${backend} · 1 sprite pixel = ${((H / viewH) * (2 / RES)).toFixed(2)} screen pixels\n${drawn}\nQ / E style · M speech · B blinking · 1 2 3 idle, walk, attack · F one attack\nR turn 45° · Z close-up · Tab next character · C scene`;
+  else if (state.cast === 'faces')
+    $('hud').textContent =
+      `PROTOTYPE - throwaway (JK-22)\n${fps.toFixed(0)} fps · ${backend}\n1 sprite pixel = ${((H / viewH) * (2 / RES)).toFixed(2)} screen pixels\n${drawn.replace(', ', '\n       ')}\n\n${HEROES[cur.old].name}\nexpression: ${EXPR[state.expr].name}\n\n` +
+      `Q / E   face style\nN       next expression\nTab     next character (speaks)\nWASD    move\nM       speech\nB       blinking\n1 2 3   idle, walk, attack\nF       one attack\nR       turn 45°\nC T Z   scene, turn around, close-up`;
+  else $('hud').textContent =
     `PROTOTYPE - throwaway (JK-21, JK-24)\n${fps.toFixed(0)} fps · ${backend} · last Dino frame ${lastMs.toFixed(0)} ms · ${frames.size} cached, ${queue.length + later.length} waiting\n` +
     `1 sprite pixel = ${((H / viewH) * (2 / RES)).toFixed(2)} screen pixels\n\n` +
     (d
@@ -585,6 +634,7 @@ const toImage = (key: string, data: Uint8Array, w: number, h: number) => {
     const px = new ImageData(w, h);
     for (let y = 0; y < h; y++) px.data.set(data.subarray(y * w * 4, (y + 1) * w * 4), (h - 1 - y) * w * 4);
     c.getContext('2d')!.putImageData(px, 0, 0);
+    if (images.size > 1500) images.clear();
     images.set(key, c);
   }
   return c;
@@ -665,6 +715,8 @@ function drawFlat(perUnit: number) {
     c.restore();
   }
 }
+
+for (const k of EXPRS) $('names').append(Object.assign(document.createElement('span'), { textContent: EXPR[k].name }));
 
 async function main() {
   try {

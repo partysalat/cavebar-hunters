@@ -2,10 +2,11 @@
 //   Limbs and weapons follow joints in 3D (the 2D key poses already say "forward, up, out").
 //   Head and torso: the front and back drawings lie around a round body, so a face slides around the head when the Hero turns.
 // yaw: 0 = right, 90 = to the camera, 180 = left, 270 = away.
-import { animFor, poseAt, type Anim, type AnimName } from './anims.ts';
+import { animFor, faceAt, poseAt, type Anim, type AnimName } from './anims.ts';
 import { BUILDS, fist, scale, type Hero, type Weapon } from './heroes.ts';
 import { at, normals, PALM, raster, SKELETON as S, type Bone, type Frame, type Placed, type Pose, type Shape, type V } from './rig.ts';
 import { SIDE } from './guests.ts';
+import { applyFace, headPose, type FaceState } from './faces.ts';
 import { flip, FPS, type Pixels } from './sprite.ts';
 
 type V3 = [f: number, u: number, s: number]; // forward, up, to the right hand (the main hand)
@@ -76,7 +77,7 @@ function joints(p: Pose, hold: Weapon['hold'], shoulder: number) {
 //   wrap: the front drawing slides around the head. cheat: the same, but the head turns 35 degrees to the camera. side: its own drawing.
 export type Face = 'wrap' | 'cheat' | 'side';
 
-export function placeTurned(hero: Hero, weapon: Weapon, yaw: number, anim: Anim, t: number, face8: Face = 'cheat'): Placed[] {
+export function placeTurned(hero: Hero, weapon: Weapon, yaw: number, anim: Anim, t: number, face8: Face = 'cheat', look?: FaceState): Placed[] {
   const hold = weapon.hold;
   const build = BUILDS[hero.build];
   const p = poseAt(anim, hold, t, false);
@@ -137,7 +138,7 @@ export function placeTurned(hero: Hero, weapon: Weapon, yaw: number, anim: Anim,
     return r * Math.sin(a) * C + depth * Math.cos(a) * D + Math.sign(x) * out * C;
   };
   const seen = (sp: Shape, r: (y: number) => number, depth: number, phi: number) => {
-    const [mx, my] = [midX(sp), (topY(sp) + lowY(sp)) / 2];
+    const [mx, my] = [sp.cx ?? midX(sp), (topY(sp) + lowY(sp)) / 2];
     const a = Math.asin(clamp(mx / r(my), -1, 1));
     const edge = Math.atan2(r(my) * Math.cos(phi), r(my) * depth * Math.sin(phi));
     return a < edge - 0.12 && a > edge - Math.PI + 0.12;
@@ -200,12 +201,13 @@ export function placeTurned(hero: Hero, weapon: Weapon, yaw: number, anim: Anim,
     const f = turn(view, yawH);
     const st = stick(q);
     if (!st && Math.max(...q.pts.map((v) => v[0])) - Math.min(...q.pts.map((v) => v[0])) < 20 * hk && !seen(q, headR, 1, f)) return [];
-    const isNose = view && q.mat === 'skin' && lowY(q) > 12 * hk && topY(q) < 23 * hk && Math.abs(midX(q)) < 6;
+    const isNose = view && !q.slot && q.mat === 'skin' && lowY(q) > 12 * hk && topY(q) < 23 * hk && Math.abs(midX(q)) < 6;
     const out = (y: number) => (isNose ? 5.5 : y < 12 * hk && !st ? 3 : 0) * Math.sin(f);
     return [warp(q, ([x, y]) => [around(x - (view ? 1.2 : 0), headR(y), headR(y), f, st) + out(y), y])];
   };
-  const head: Bone = { x: neck[0], y: neck[1], rot: rad(p.head) * c };
-  const face = drawing('head', true);
+  const act = look ? headPose(look) : { roll: 0, lift: 0 };
+  const head: Bone = { x: neck[0], y: neck[1] + act.lift, rot: rad(p.head) * c + rad(act.roll) };
+  const face = look ? applyFace(drawing('head', true), look, hk) : drawing('head', true);
   const isHair = (q: Shape) => topY(q) > 40 * hk; // or a bald skull
   const nape = hero.parts.back.filter((q) => q.bone === 'head').flatMap((q) => q.shapes.slice(2)); // without the ears
   const long = hero.parts.front.filter((q) => q.bone === 'head' && q.z === 1).flatMap((q) => q.shapes);
@@ -306,4 +308,67 @@ export function drawTurned(hero: Hero, weapon: Weapon, yaw: number, name: AnimNa
     frames.set(key, p);
   }
   return p;
+}
+
+// ---------- A face on top of a body frame (JK-22) ----------
+// A face changes more often than the body. So only the area of the head is drawn again, and copied onto the finished body frame.
+
+interface Patch {
+  x: number; // pixels from the left and from the bottom of the frame
+  y: number;
+  w: number;
+  h: number;
+  color: Uint8Array;
+  normal: Uint8Array;
+}
+const BOX = { side: 40, up: 54, down: 40 }; // units around the neck: room for wild hair, long beards and a rolling head
+const EDGE = 3; // pixels at the edge of a patch miss their neighbors, so they are not copied
+const patches = new Map<string, Patch>();
+export const faceStats = { bodies: 0, bodyMs: 0, patches: 0, patchMs: 0 };
+
+export function facePatch(items: Placed[], hero: Hero, res: number): Patch | null {
+  const neck = items.find((i) => i.shape.slot)?.bone;
+  if (!neck) return null; // seen from behind
+  const k = res / 100;
+  const [x, y] = [Math.floor((neck.x - BOX.side + FRAME8.x0) * k), Math.max(0, Math.floor((neck.y - BOX.down + FRAME8.y0) * k))];
+  const [w, h] = [Math.ceil(BOX.side * 2 * k), Math.min(Math.round(FRAME8.h * k) - y, Math.ceil((BOX.up + BOX.down) * k))];
+  const r = raster(items, hero.ramps, res, { x0: FRAME8.x0 - x / k, y0: FRAME8.y0 - y / k, w: w / k, h: h / k });
+  return { x, y, w, h, color: flip(r.color, w, h), normal: flip(normals(r, 1.5 + res / 40), w, h) };
+}
+export function paste(body: Pixels, p: Patch, key: string): Pixels {
+  const out = { ...body, key, color: body.color.slice(), normal: body.normal.slice() };
+  for (const n of ['color', 'normal'] as const)
+    for (let y = EDGE; y < p.h - EDGE; y++) out[n].set(p[n].subarray((y * p.w + EDGE) * 4, ((y + 1) * p.w - EDGE) * 4), ((y + p.y) * body.w + p.x + EDGE) * 4);
+  return out;
+}
+/** Returns null if `shown` is already this picture. */
+export function drawWithFace(hero: Hero, weapon: Weapon, yaw: number, name: AnimName, sec: number, res: number, look: FaceState, shown: string): Pixels | null {
+  const anim = animFor(name, weapon.hold);
+  const time = Math.floor(sec * FPS) / FPS;
+  const t = anim.loop ? (time / anim.dur) % 1 : Math.min(0.9999, time / anim.dur);
+  const own = faceAt(anim, t);
+  if (own) look = { ...look, expr: own, mouth: undefined, blink: false }; // the attack has its own face
+  const bodyKey = `f|${hero.id}|${weapon.id}|${yaw}|${name}|${t.toFixed(3)}|${res}`;
+  const behind = Math.sin(rad(yaw)) < -0.01;
+  const key = behind ? bodyKey : `${bodyKey}|${look.style}|${look.expr}|${look.mouth}|${!!look.blink}`;
+  if (key === shown) return null;
+  let body = frames.get(bodyKey);
+  if (!body) {
+    const t0 = performance.now();
+    const r = raster(placeTurned(hero, weapon, yaw, anim, t, 'cheat', { expr: 'calm', style: 'A' }), hero.ramps, res, FRAME8);
+    body = { key: bodyKey, w: r.w, h: r.h, color: flip(r.color, r.w, r.h), normal: flip(normals(r, 1.5 + res / 40), r.w, r.h) };
+    frames.set(bodyKey, body);
+    faceStats.bodies++;
+    faceStats.bodyMs += performance.now() - t0;
+  }
+  if (behind) return body;
+  let p = patches.get(key);
+  if (!p) {
+    const t0 = performance.now();
+    p = facePatch(placeTurned(hero, weapon, yaw, anim, t, 'cheat', look), hero, res)!;
+    patches.set(key, p);
+    faceStats.patches++;
+    faceStats.patchMs += performance.now() - t0;
+  }
+  return paste(body, p, key);
 }

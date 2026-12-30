@@ -98,17 +98,17 @@ function braid(x: number): Shape[] {
 }
 const both = (pts: V[]): V[] => [...pts, ...mirror(pts).reverse()]; // from the lower middle up the left side
 const eyes = (brow: Shape[]): Shape[] => [
-  sh('white', ell(-6, 21.2, 4, 2.4), { tone: 2 }),
-  sh('white', ell(10, 21.2, 3.8, 2.4), { tone: 2 }),
-  sh('dark', ell(-4.8, 21.4, 1.8, 2.5), { tone: 0 }),
-  sh('dark', ell(10.8, 21.4, 1.8, 2.5), { tone: 0 }),
+  sh('white', ell(-6, 21.2, 4, 2.4), { tone: 2, slot: 'eyes' }),
+  sh('white', ell(10, 21.2, 3.8, 2.4), { tone: 2, slot: 'eyes' }),
+  sh('dark', ell(-4.8, 21.4, 1.8, 2.5), { tone: 0, slot: 'eyes' }),
+  sh('dark', ell(10.8, 21.4, 1.8, 2.5), { tone: 0, slot: 'eyes' }),
   sh('skin', [[0, 22], [-1.5, 16], [2.5, 13.2], [7, 16], [5, 22]], { bevel: 4, line: false }),
   sh('skin', [[-0.8, 14.6], [2.5, 13], [6.4, 14.6]], { r: 0.8, tone: 0 }),
   ...brow,
 ];
 const brows = (r: number, tone: number, up = 0): Shape[] => [
-  sh('hair', [[-11.5, 26 + up], [-6, 28 + up], [-1, 26.4 + up]], { r, tone }),
-  sh('hair', [[15.5, 26 + up], [11, 28 + up], [6, 26.4 + up]], { r, tone }),
+  sh('hair', [[-11.5, 26 + up], [-6, 28 + up], [-1, 26.4 + up]], { r, tone, slot: 'brows' }),
+  sh('hair', [[15.5, 26 + up], [11, 28 + up], [6, 26.4 + up]], { r, tone, slot: 'brows' }),
 ];
 // Sleeves and trousers are the skin of the limb in another color.
 const dressed = (view: View, limbs: Record<string, string>): Part[] =>
@@ -137,7 +137,7 @@ const woman: HeroData = {
       head([
         ...faceBase,
         ...eyes(brows(1.3, 1)),
-        sh('mouth', [[-2, 8], [2.6, 6.8], [7.4, 8]], { r: 1.2, tone: 2 }),
+        sh('mouth', [[-2, 8], [2.6, 6.8], [7.4, 8]], { r: 1.2, tone: 2, slot: 'mouth' }),
         sh('hair', [[-18, 20], [-19.5, 31], [-13, 41], [0, 44.5], [14, 41], [20, 31], [19, 20], [15, 28], [8, 33], [1, 37], [-6, 33], [-14, 28]], { tex: 'hair', pivot: [1, 46] }),
         ...braid(-12.5), ...braid(13),
       ]),
@@ -170,9 +170,9 @@ const keeper: HeroData = {
         ...faceBase.slice(0, 2),
         sh('skin', both([[0, 1], [-14, 5], [-18, 16], [-18.4, 27], [-14, 38], [-6, 43.5]]), { bevel: 10 }),
         ...eyes(brows(2, 2, -0.6)),
-        sh('mouth', [[-2, 5.4], [2.6, 4.6], [7.4, 5.4]], { r: 1.1, tone: 1 }),
-        sh('hair', [[2.6, 11.4], [-5, 11], [-11, 6], [-15, 8]], { r: [3.7, 1.7], tone: 3 }),
-        sh('hair', [[2.8, 11.4], [10, 11], [15, 6], [18, 8]], { r: [3.7, 1.7], tone: 3 }),
+        sh('mouth', [[-2, 5.4], [2.6, 4.6], [7.4, 5.4]], { r: 1.1, tone: 1, slot: 'mouth' }),
+        sh('hair', [[2.6, 11.4], [-5, 11], [-11, 6], [-15, 8]], { r: [3.7, 1.7], tone: 3, slot: 'tash' }),
+        sh('hair', [[2.8, 11.4], [10, 11], [15, 6], [18, 8]], { r: [3.7, 1.7], tone: 3, slot: 'tash' }),
       ]),
     ],
     back: [
@@ -197,7 +197,7 @@ const child: HeroData = {
       head([
         ...faceBase,
         ...eyes(brows(1.4, 1, 0.6)),
-        sh('mouth', [[-3, 9.4], [2.6, 6.8], [8.4, 9.4]], { r: 1.3, tone: 1 }),
+        sh('mouth', [[-3, 9.4], [2.6, 6.8], [8.4, 9.4]], { r: 1.3, tone: 1, slot: 'mouth' }),
         sh('hair', mane(21, 26, 9, -4, 184, [[-17, 26], [-13, 30], [-9, 26], [-4, 30], [1, 26], [6, 30], [11, 26], [16, 30]]), { hard: true, tex: 'hair', pivot: [0, 36] }),
       ]),
     ],

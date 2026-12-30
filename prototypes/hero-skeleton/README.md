@@ -115,3 +115,41 @@ Run `npm run dev` and open `/dinos.html?cast=guests`. Press Q or E to change the
 - `src/heroes.ts`: `BUILDS` has the builds of the Guests. `height` changes the size, but not the pixel size.
 - `tools/dinocheck.ts chibi <id>` with `FLAT=8` also checks the Guests (`braid`, `innkeep`, `child`).
 - `tools/dinosheet.ts`: set `FACE` to select the head and `CROP=48` for narrow pictures.
+
+# PROTOTYPE - throwaway: Hero faces (JK-22)
+
+This prototype answers one question. How do the faces move when a character attacks or speaks?
+
+## Result
+
+- Style C: the eyes and mouth keep their size. The head tilts, and the beard moves with the jaw.
+- Eight expressions: calm, happy, fierce, shout, hurt, surprised, worried and knocked out.
+- In speech, the mouth uses five shapes that follow the text. Characters blink.
+- The face is a separate layer on the body animation. Heroes, Guests and other NPCs use the same expressions.
+- A weapon can cover the mouth in the exact side view. This needs no special rule.
+
+The ticket JK-22 has the full decision.
+
+## Run
+
+Run `npm run dev` and open one of these pages:
+
+- `/dinos.html?cast=sheet`: the four Heroes with all eight expressions, at the game camera distance.
+- `/dinos.html?cast=faces&talk=shapes`: Heroes and Guests. Press Tab to change the speaker, F to attack, and Z for the close-up.
+
+## Face styles (`?style=`)
+
+- **A "Same size as now"**: only the brows, eyes and mouth change.
+- **B "Big eyes and mouth"**: the same, with larger eyes, brows and mouth.
+- **C "Same size, head and beard act" (chosen)**: the size of A. The head and the beard also move.
+- **D "Big, head and beard act"**: B and C together.
+
+Press M to compare the mouth shapes with a simple open and close loop. Press B to turn blinking on or off.
+
+## What is in it
+
+- `src/faces.ts`: the expressions as data, the mouth shapes, the speech and the blinking.
+- `src/heroes8.ts`: `drawWithFace` draws only the head again and puts it on the finished body frame.
+- `src/anims.ts`: a key pose can have a `face`. The three attacks use it for the shout.
+- `tools/facecheck.ts [character]`: fails if the head on the body frame differs from a full drawing.
+- `tools/facesheet.ts`: writes a PNG sheet of all expressions without a browser.

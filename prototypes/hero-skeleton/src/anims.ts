@@ -1,9 +1,10 @@
 // PROTOTYPE - throwaway (JK-20). Animations as data, plus the function that places all parts for one pose.
 import { at, solve, type Placed, type Pose, type Shape, type V, type View } from './rig.ts';
+import type { Expr } from './faces.ts';
 import { BUILDS, fist, HAND_Z, OFFHAND_Z, WEAPON_Z, type Hero, type Hold, type Weapon } from './heroes.ts';
 
 export type AnimName = 'idle' | 'walk' | 'attack';
-type Key = Partial<Pose> & { t: number };
+type Key = Partial<Pose> & { t: number; face?: Expr }; // the face holds from this key until the next key with a face
 export interface Anim {
   dur: number; // seconds
   loop: boolean;
@@ -45,10 +46,10 @@ const ATTACK: Record<Hold, Anim> = {
     dur: 0.95,
     loop: false,
     keys: [
-      { t: 0 },
-      { t: 0.3, hip: [-4, -1], torso: -9, head: -4, main: [-9, 14, 3], off: [6, -10, 4], weapon: [-55, 0], footM: [-5, 0], footO: [3, 0], cape: -3 },
+      { t: 0, face: 'fierce' },
+      { t: 0.3, face: 'shout', hip: [-4, -1], torso: -9, head: -4, main: [-9, 14, 3], off: [6, -10, 4], weapon: [-55, 0], footM: [-5, 0], footO: [3, 0], cape: -3 },
       { t: 0.42, hip: [6, -3], torso: 13, head: 5, twist: 17, main: [21, -5, 0], off: [-6, -12, 4], weapon: [82, 0], footM: [-3, 0], footO: [9, 0], cape: 10, squash: 0.96, smear: 1 },
-      { t: 0.68, hip: [7, -4], torso: 15, head: 6, twist: 14, main: [18, -13, 0], off: [-7, -13, 4], weapon: [112, 0], footM: [-3, 0], footO: [9, 0], cape: 5, squash: 0.94 },
+      { t: 0.68, face: 'fierce', hip: [7, -4], torso: 15, head: 6, twist: 14, main: [18, -13, 0], off: [-7, -13, 4], weapon: [112, 0], footM: [-3, 0], footO: [9, 0], cape: 5, squash: 0.94 },
       { t: 1 },
     ],
   },
@@ -56,10 +57,10 @@ const ATTACK: Record<Hold, Anim> = {
     dur: 1.1,
     loop: false,
     keys: [
-      { t: 0 },
-      { t: 0.32, hip: [-5, 1], torso: -10, head: -5, main: [-3, 17, 0], weapon: [-42, 0], grip: 1, footM: [-6, 0], footO: [3, 0], cape: -4 },
+      { t: 0, face: 'fierce' },
+      { t: 0.32, face: 'shout', hip: [-5, 1], torso: -10, head: -5, main: [-3, 17, 0], weapon: [-42, 0], grip: 1, footM: [-6, 0], footO: [3, 0], cape: -4 },
       { t: 0.44, hip: [6, -3], torso: 14, head: 6, twist: 14, main: [19, -8, 0], weapon: [70, 0], grip: 1, footM: [-4, 0], footO: [9, 0], cape: 11, squash: 0.95, smear: 1 },
-      { t: 0.7, hip: [7, -4], torso: 16, head: 6, twist: 12, main: [17, -13, 0], weapon: [94, 0], grip: 1, footM: [-4, 0], footO: [9, 0], cape: 5, squash: 0.93 },
+      { t: 0.7, face: 'fierce', hip: [7, -4], torso: 16, head: 6, twist: 12, main: [17, -13, 0], weapon: [94, 0], grip: 1, footM: [-4, 0], footO: [9, 0], cape: 5, squash: 0.93 },
       { t: 1 },
     ],
   },
@@ -67,18 +68,21 @@ const ATTACK: Record<Hold, Anim> = {
     dur: 1.2,
     loop: false,
     keys: [
-      { t: 0 },
+      { t: 0, face: 'fierce' },
       { t: 0.25, hip: [-1, -1], torso: -2, off: [21, 1, 0], main: [15, -4, 0], weapon: [0, 0], footM: [-5, 0], footO: [5, 0], draw: 0.15 },
       { t: 0.5, hip: [-3, -1], torso: -5, head: -2, off: [22, 3, 0], main: [9, -2, 0], weapon: [0, 0], footM: [-6, 0], footO: [6, 0], cape: -2, draw: 1 },
       { t: 0.6, hip: [-3, -1], torso: -5, head: -2, off: [22, 3, 0], main: [9, -2, 0], weapon: [0, 0], footM: [-6, 0], footO: [6, 0], cape: -2, draw: 1 },
-      { t: 0.65, hip: [0, -1], torso: 2, head: 2, off: [22, 2, 0], main: [-8, 1, 4], weapon: [6, 0], footM: [-6, 0], footO: [6, 0], cape: 5, squash: 0.97 },
-      { t: 0.8, hip: [0, -1], torso: 1, off: [21, 0, 0], main: [-6, -4, 4], weapon: [6, 0], footM: [-6, 0], footO: [6, 0] },
+      { t: 0.65, face: 'shout', hip: [0, -1], torso: 2, head: 2, off: [22, 2, 0], main: [-8, 1, 4], weapon: [6, 0], footM: [-6, 0], footO: [6, 0], cape: 5, squash: 0.97 },
+      { t: 0.8, face: 'fierce', hip: [0, -1], torso: 1, off: [21, 0, 0], main: [-6, -4, 4], weapon: [6, 0], footM: [-6, 0], footO: [6, 0] },
       { t: 1 },
     ],
   },
 };
 
 export const animFor = (a: AnimName, hold: Hold): Anim => (a === 'attack' ? ATTACK[hold] : a === 'walk' ? walk : idle);
+
+/** The face that the body animation asks for, or undefined. */
+export const faceAt = (anim: Anim, t: number): Expr | undefined => anim.keys.filter((k) => k.t <= t && k.face).pop()?.face;
 
 const mix = (a: number | number[], b: number | number[], t: number): any =>
   Array.isArray(a) ? a.map((v, i) => v + ((b as number[])[i] - v) * t) : a + ((b as number) - a) * t;

@@ -18,7 +18,10 @@ export interface Shape {
   line?: boolean; // dark inner outline (default true)
   bevel?: number;
   detail?: 1 | 2; // muscle line: 1 = main, 2 = fine. Softer builds leave them out.
+  slot?: Slot; // a part of the face that an expression can change (JK-22)
+  cx?: number; // x that decides if the part is visible after a turn, so all pieces of one eye vanish together
 }
+export type Slot = 'eyes' | 'brows' | 'mouth' | 'beard' | 'tash';
 export interface Part {
   bone: string;
   z: number;
