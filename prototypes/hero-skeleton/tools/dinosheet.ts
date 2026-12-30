@@ -6,22 +6,32 @@ import { dinos, type Look } from '../src/dinos.ts';
 import { dinoFrame, drawDino, type DinoAnim } from '../src/dinoanims.ts';
 import { dinoFrame2, drawDino2 } from '../src/dinos2d.ts';
 import { heroes3d } from '../src/heroes3d.ts';
-import { FRAME8, placeTurned } from '../src/heroes8.ts';
+import { FRAME8, placeTurned, type Face } from '../src/heroes8.ts';
 import { heroes, WEAPONS } from '../src/heroes.ts';
+import { guests, NONE } from '../src/guests.ts';
 import { animFor, place } from '../src/anims.ts';
 import { HERO_FRAME, raster, type Raster } from '../src/rig.ts';
 
 const [out, scaleS, colsS, look, boss, ...specs] = process.argv.slice(2);
 const [scale, cols] = [+scaleS, +colsS];
 const all = [...dinos(look as Look, +boss), ...heroes3d(Object.fromEntries((process.env.W ?? '').split(',').map((x) => x.split('='))))];
+// CROP=48 keeps only 48 pixels on each side of a 2D Hero.
+const crop = (r: Raster): Raster => {
+  const half = +(process.env.CROP ?? 0);
+  if (!half) return r;
+  const [x0, w] = [Math.round(FRAME8.x0 * 0.96) - half, half * 2];
+  const color = new Uint8ClampedArray(w * r.h * 4);
+  for (let y = 0; y < r.h; y++) color.set(r.color.subarray((y * r.w + x0) * 4, (y * r.w + x0 + w) * 4), y * w * 4);
+  return { ...r, w, color };
+};
 const cells = specs.map((s): { r: Raster; ground: number } => {
   const [id, a, t, yaw] = s.split(':');
   if (id === 'hero') return { r: raster(place(heroes('strong')[0], WEAPONS[0], +yaw === 270 ? 'back' : 'front', animFor(a as DinoAnim, WEAPONS[0].hold), +t, false), heroes('strong')[0].ramps, 96), ground: HERO_FRAME.y0 };
   if (id.startsWith('8')) {
     // 8borr-club:walk:0.25:45 = a 2D Hero that turns in 3D
     const [h, w] = id.slice(1).split('-');
-    const [hero, weapon] = [heroes('strong').find((x) => x.id === h)!, WEAPONS.find((x) => x.id === w)!];
-    return { r: raster(placeTurned(hero, weapon, +yaw, animFor(a as DinoAnim, weapon.hold), +t), hero.ramps, 96, FRAME8), ground: FRAME8.y0 };
+    const [hero, weapon] = [[...heroes('strong'), ...guests()].find((x) => x.id === h)!, WEAPONS.find((x) => x.id === w) ?? NONE];
+    return { r: crop(raster(placeTurned(hero, weapon, +yaw, animFor(a as DinoAnim, weapon.hold), +t, (process.env.FACE as Face) ?? 'cheat'), hero.ramps, 96, FRAME8)), ground: FRAME8.y0 };
   }
   const d = all.find((x) => x.id === id)!;
   const flat = !!process.env.FLAT;

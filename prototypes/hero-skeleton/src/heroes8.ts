@@ -3,8 +3,9 @@
 //   Head and torso: the front and back drawings lie around a round body, so a face slides around the head when the Hero turns.
 // yaw: 0 = right, 90 = to the camera, 180 = left, 270 = away.
 import { animFor, poseAt, type Anim, type AnimName } from './anims.ts';
-import { BUILDS, fist, type Hero, type Weapon } from './heroes.ts';
+import { BUILDS, fist, scale, type Hero, type Weapon } from './heroes.ts';
 import { at, normals, PALM, raster, SKELETON as S, type Bone, type Frame, type Placed, type Pose, type Shape, type V } from './rig.ts';
+import { SIDE } from './guests.ts';
 import { flip, FPS, type Pixels } from './sprite.ts';
 
 type V3 = [f: number, u: number, s: number]; // forward, up, to the right hand (the main hand)
@@ -40,7 +41,7 @@ function joints(p: Pose, hold: Weapon['hold'], shoulder: number) {
   const shM = on(S.shoulder[1] * p.squash, shoulder, p.twist * 0.5);
   const shO = on(S.shoulder[1] * p.squash, -shoulder, -p.twist * 0.3);
   const cross = p.twist * 0.9; // a strike ends in front of the body, not beside it
-  const ahead = hold === 'bow' ? 0 : 9 * Math.max(0, 1 - Math.abs(p.main[0]) / 8); // at rest the weapon is in front of the body, not beside it
+  const ahead = hold === 'bow' ? 0 : (hold === 'two' ? 19 : 9) * Math.max(0, 1 - Math.abs(p.main[0]) / 8); // at rest the weapon is in front of the body, not beside it
   let [elM, haM] = limb(shM, [shM[0] + p.main[0] * reach + ahead, shM[1] + p.main[1] * reach, shM[2] + p.main[2] * reach - cross], S.upper, S.fore, hold === 'bow' ? [-0.6, -0.4, 0.8] : [-0.5, -1, 0.1]); // a low elbow
   const palm = (el: V3, ha: V3) => ha.map((v, i) => v + ((v - el[i]) / S.fore) * PALM) as V3;
   const paM = palm(elM, haM);
@@ -71,17 +72,23 @@ function joints(p: Pose, hold: Weapon['hold'], shoulder: number) {
 
 // ---------- One pose, seen from `yaw` ----------
 
-export function placeTurned(hero: Hero, weapon: Weapon, yaw: number, anim: Anim, t: number): Placed[] {
+// How the head looks in the exact side view (JK-24).
+//   wrap: the front drawing slides around the head. cheat: the same, but the head turns 35 degrees to the camera. side: its own drawing.
+export type Face = 'wrap' | 'cheat' | 'side';
+
+export function placeTurned(hero: Hero, weapon: Weapon, yaw: number, anim: Anim, t: number, face8: Face = 'cheat'): Placed[] {
   const hold = weapon.hold;
   const build = BUILDS[hero.build];
   const p = poseAt(anim, hold, t, false);
+  const bare = weapon.id === 'none'; // open hands
+  if (bare) p.main = [...p.off];
   const [c, s] = [Math.cos(rad(yaw)), Math.sin(rad(yaw))];
   const front = s > -0.01; // which drawing is on top
   const P = ([f, u, sd]: V3): [number, number, number] => {
     const depth = f * s + sd * c;
     return [f * c - sd * s, u - depth * TILT, depth];
   };
-  const J = joints(p, hold, build.shoulder);
+  const J = joints(p, bare ? 'bow' : hold, build.shoulder);
   const items: Placed[] = [];
   const add = (z: number, shapes: Shape[], bone: Bone = ROOT) => shapes.forEach((shape) => items.push({ shape, bone, z }));
   const parts = hero.parts[front ? 'front' : 'back'];
@@ -93,7 +100,7 @@ export function placeTurned(hero: Hero, weapon: Weapon, yaw: number, anim: Anim,
     const [dx, dy] = [r[0] - q[0], r[1] - q[1]];
     return { bone: { x: q[0], y: q[1], rot: -(Math.atan2(dy, dx) + Math.PI / 2) }, k: clamp(Math.hypot(dx, dy) / length, 0.5, 1.08) };
   };
-  const fists = [hold === 'bow' ? 'O' : 'M', ...(hold === 'two' && p.grip > 0.6 ? ['O'] : [])]; // hands on the shaft
+  const fists = bare ? [] : [hold === 'bow' ? 'O' : 'M', ...(hold === 'two' && p.grip > 0.6 ? ['O'] : [])]; // hands on the shaft
   const limbZ: Record<string, number> = {};
   for (const [k, sh, el, ha] of [['M', J.shM, J.elM, J.haM], ['O', J.shO, J.elO, J.haO]] as [string, V3, V3, V3][]) {
     const chest = p.draw > 0 && s < -0.5; // from behind, the body hides the hand on the string
@@ -116,7 +123,7 @@ export function placeTurned(hero: Hero, weapon: Weapon, yaw: number, anim: Anim,
   }
 
   // ----- Round body parts: x of the drawing -> angle around the body -> x after the turn -----
-  const turn = (view: boolean) => rad(((((view ? 90 : 270) - yaw) % 360) + 540) % 360 - 180);
+  const turn = (view: boolean, from = yaw) => rad(((((view ? 90 : 270) - from) % 360) + 540) % 360 - 180);
   // `stick`: the outer edge stays on the outer edge, so hair and hides always go all the way around.
   const around = (x: number, r: number, depth: number, phi: number, stick: boolean): number => {
     const [C, D] = [Math.cos(phi), Math.sin(phi)];
@@ -176,18 +183,21 @@ export function placeTurned(hero: Hero, weapon: Weapon, yaw: number, anim: Anim,
   }
   if (Math.abs(D) > 0.3 && front) {
     // From the side, the far end of the fur would leave a gap at the neck
-    const fur = hero.parts.back.find((q) => q.bone === 'torso' && q.z === 9)!.shapes[0];
-    add(5.8, T([fur], (q) => warp(q, ([x, y]) => [x * 0.62 - 5 * D, y])), torso);
+    const fur = hero.parts.back.find((q) => q.bone === 'torso' && q.z === 9)?.shapes[0];
+    if (fur) add(5.8, T([fur], (q) => warp(q, ([x, y]) => [x * 0.62 - 5 * D, y])), torso);
   }
 
   // Head
   const hk = build.head;
+  const isSide = Math.abs(c) > 0.85;
+  const yawH = isSide && face8 === 'cheat' ? (c > 0 ? 35 : 145) : yaw;
+  const cH = Math.cos(rad(yawH));
   const headR = (y: number) => {
     const v = y / hk;
     return hk * (v > 20 ? Math.max(9, 18.6 * Math.sqrt(Math.max(0, 1 - ((v - 20) / 27) ** 2))) : 18.6 - (20 - Math.max(-10, v)) * 0.12);
   };
   const wrapH = (view: boolean, stick: (q: Shape) => boolean) => (q: Shape): Shape[] => {
-    const f = turn(view);
+    const f = turn(view, yawH);
     const st = stick(q);
     if (!st && Math.max(...q.pts.map((v) => v[0])) - Math.min(...q.pts.map((v) => v[0])) < 20 * hk && !seen(q, headR, 1, f)) return [];
     const isNose = view && q.mat === 'skin' && lowY(q) > 12 * hk && topY(q) < 23 * hk && Math.abs(midX(q)) < 6;
@@ -196,31 +206,34 @@ export function placeTurned(hero: Hero, weapon: Weapon, yaw: number, anim: Anim,
   };
   const head: Bone = { x: neck[0], y: neck[1], rot: rad(p.head) * c };
   const face = drawing('head', true);
-  const isHair = (q: Shape) => q.mat === 'hair' && topY(q) > 40 * hk;
-  const nape = hero.parts.back.filter((q) => q.bone === 'head').flatMap((q) => q.shapes).filter((q) => q.mat === 'hair');
+  const isHair = (q: Shape) => topY(q) > 40 * hk; // or a bald skull
+  const nape = hero.parts.back.filter((q) => q.bone === 'head').flatMap((q) => q.shapes.slice(2)); // without the ears
   const long = hero.parts.front.filter((q) => q.bone === 'head' && q.z === 1).flatMap((q) => q.shapes);
   const ear = (view: boolean) => {
     const q = face[long.length]; // the ear on the side of the main hand
-    const k = c > 0 ? 1 : -1;
+    const k = cH > 0 ? 1 : -1;
     const x = 17 * hk * -k; // on the front drawing
-    const f = turn(true);
+    const f = turn(true, yawH);
     const px = headR(18) * (Math.sin(Math.asin(clamp(x / headR(18), -0.98, 0.98)) + f));
-    return Math.abs(c) > 0.4 ? [warp(q, ([a, b]): V => [px + (a - midX(q)) * (view ? 1 : 0.9), b])] : [];
+    return Math.abs(cH) > 0.4 ? [warp(q, ([a, b]): V => [px + (a - midX(q)) * (view ? 1 : 0.9), b])] : [];
   };
-  if (front) {
+  if (isSide && face8 === 'side') add(10, SIDE[hero.id](c > 0).map((q) => scale(q, hk * Math.sign(c), hk)), head);
+  else if (front) {
     add(1, long.flatMap(wrapH(true, () => true)), head);
     add(9.9, nape.flatMap(wrapH(false, () => true)).map((q) => ({ ...q, pts: q.pts })), head);
-    add(10, face.filter((q) => !long.includes(q)).flatMap(wrapH(true, isHair)).map((q) => (Math.abs(C) < 0.5 && isHair(q) ? { ...q, line: false } : q)), head);
-    if (Math.abs(c) > 0.85) {
-      const k = Math.sign(c) * hk;
+    add(10, face.filter((q) => !long.includes(q)).flatMap(wrapH(true, isHair)).map((q) => (Math.abs(Math.cos(turn(true, yawH))) < 0.5 && isHair(q) ? { ...q, line: false } : q)), head);
+    if (Math.abs(cH) > 0.85) {
+      const k = Math.sign(cH) * hk;
       add(10.05, [{ mat: 'skin', pts: [[17.6 * k, 19.6 * hk], [19.6 * k, 19.4 * hk], [24 * k, 15 * hk], [22.4 * k, 12.4 * hk], [17 * k, 12.6 * hk]], bevel: 3 }], head); // nose in profile
     }
     add(10.1, ear(true), head);
   } else {
     // The cheek and the beard show at the edge
-    if (Math.abs(c) > 0.3) add(9.9, face.filter((q) => (q.mat === 'skin' && topY(q) > 34 * hk && lowY(q) < 8 * hk) || isHair(q)).flatMap((q) => wrapH(true, () => false)(q)), head);
+    if (Math.abs(c) > 0.3) add(9.9, face.filter((q) => !(q.mat === 'skin' && isHair(q)) && (q.mat === 'skin' && topY(q) > 34 * hk && lowY(q) < 8 * hk) || isHair(q)).flatMap((q) => wrapH(true, () => false)(q)), head);
     if (Math.abs(c) > 0.3) add(8.9, face.filter((q) => q.mat === 'hair' && lowY(q) < -4 * hk && !long.includes(q)).flatMap(wrapH(true, () => false)), head); // the fur hides the beard
-    add(10, nape.flatMap(wrapH(false, () => false)).map((q) => ({ ...q, line: false })), head);
+    add(10, nape.flatMap(wrapH(false, (q) => q.mat === 'skin')).map((q) => ({ ...q, line: q.mat === 'skin' })), head);
+    // The skull below the hair, so there is no gap at the cheek and the neck
+    add(9.85, face.filter((q) => q.mat === 'skin' && topY(q) > 34 * hk && lowY(q) < 8 * hk).flatMap(wrapH(true, () => true)), head);
     add(10.1, ear(false), head);
   }
 
@@ -275,18 +288,20 @@ export function placeTurned(hero: Hero, weapon: Weapon, yaw: number, anim: Anim,
     }
     add(front ? 9.5 : 2.9, [{ mat: 'smear', pts: [...outer, ...inner.reverse()], line: false, bevel: 5 }]);
   }
+  const tallness = build.height ?? 1;
+  if (tallness !== 1) return items.map((i) => ({ ...i, shape: scale(i.shape, tallness, tallness), bone: { ...i.bone, x: i.bone.x * tallness, y: i.bone.y * tallness } }));
   return items;
 }
 
 const frames = new Map<string, Pixels>();
-export function drawTurned(hero: Hero, weapon: Weapon, yaw: number, name: AnimName, sec: number, res: number): Pixels {
+export function drawTurned(hero: Hero, weapon: Weapon, yaw: number, name: AnimName, sec: number, res: number, face: Face = 'cheat'): Pixels {
   const anim = animFor(name, weapon.hold);
   const time = Math.floor(sec * FPS) / FPS;
   const t = anim.loop ? (time / anim.dur) % 1 : Math.min(0.9999, time / anim.dur);
-  const key = `8|${hero.id}|${hero.build}|${weapon.id}|${yaw}|${name}|${t.toFixed(3)}|${res}`;
+  const key = `8|${hero.id}|${hero.build}|${weapon.id}|${yaw}|${name}|${t.toFixed(3)}|${res}|${face}`;
   let p = frames.get(key);
   if (!p) {
-    const r = raster(placeTurned(hero, weapon, yaw, anim, t), hero.ramps, res, FRAME8);
+    const r = raster(placeTurned(hero, weapon, yaw, anim, t, face), hero.ramps, res, FRAME8);
     p = { key, w: r.w, h: r.h, color: flip(r.color, r.w, r.h), normal: flip(normals(r, 1.5 + res / 40), r.w, r.h) };
     frames.set(key, p);
   }

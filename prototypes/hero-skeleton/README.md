@@ -85,3 +85,33 @@ The panel changes the animation, attack warning, Boss Dino size and proportions.
 - `src/dinosmain.ts`: the scene.
 - `tools/dinocheck.ts [look] [dino] [animation]`: draws each frame and fails if one is cut off. Set `FLAT=1` for the 2D Dinos. Set `FLAT=8` for the 2D Dinos and Heroes with 8 directions.
 - `tools/dinosheet.ts`: writes a PNG contact sheet without a browser.
+
+# PROTOTYPE - throwaway: Heroes in 8 directions, and Guests (JK-24)
+
+This prototype answers two questions. How does a head look in the exact side view? Can Guests use the Hero skeleton?
+
+## Result
+
+- The Heroes use flat 2D drawings on 3D joints, in 8 directions. Nothing is mirrored.
+- In the exact side view, the head turns 35 degrees to the camera. It needs no side drawing.
+- Guests use the Hero skeleton with their own hair, clothes, build and height.
+
+The ticket JK-24 has the full decision.
+
+## Run
+
+Run `npm run dev` and open `/dinos.html?cast=guests`. Press Q or E to change the head in the side view. Press T to turn all characters.
+
+## Side view heads (`?face=`)
+
+- **`cheat` "Turned to camera" (chosen)**: the body shows the side, and the head turns 35 degrees to the camera.
+- **`side` "Own drawing"**: each character has a separate side drawing of the head.
+- **`wrap` "Before"**: the front drawing bends around the head. The eye is on the edge.
+
+## What is in it
+
+- `src/guests.ts`: three Guests (woman with braids, big bald man, child) and the rejected side drawings.
+- `src/heroes8.ts`: `Face` selects the head in the side view.
+- `src/heroes.ts`: `BUILDS` has the builds of the Guests. `height` changes the size, but not the pixel size.
+- `tools/dinocheck.ts chibi <id>` with `FLAT=8` also checks the Guests (`braid`, `innkeep`, `child`).
+- `tools/dinosheet.ts`: set `FACE` to select the head and `CROP=48` for narrow pictures.

@@ -6,6 +6,7 @@ import { heroes3d, WEAPONS3 } from '../src/heroes3d.ts';
 import { dinoFrame2, drawDino2 } from '../src/dinos2d.ts';
 import { animFor } from '../src/anims.ts';
 import { heroes, WEAPONS } from '../src/heroes.ts';
+import { guests, NONE } from '../src/guests.ts';
 import { FRAME8, placeTurned } from '../src/heroes8.ts';
 import { raster } from '../src/rig.ts';
 import { anim3, dinoFrame, drawDino, steps, type DinoAnim } from '../src/dinoanims.ts';
@@ -47,8 +48,8 @@ for (const look of (process.argv[2] ? [process.argv[2]] : ['chibi', 'natural']) 
     console.log(`${look} ${d.id} (${d.attack}): ${wide}x${top} px ${flat ? 'in front view' : 'in side view'}, frame ${Math.round(fr.w * 0.96)}x${Math.round(fr.h * 0.96)}, ${n} frames for ${flat && !turned ? '2 views' : '8 directions'}, ${(ms / n).toFixed(0)} ms each, ${(ms / 1000).toFixed(1)} s, ${(bytes / 1e6).toFixed(0)} MB as RGBA, ${(small / 1e6).toFixed(0)} MB cropped and indexed`);
   }
 if (turned)
-  for (const h of heroes('strong').filter((x) => !process.argv[3] || x.id === process.argv[3]))
-    for (const weapon of WEAPONS)
+  for (const h of [...heroes('strong'), ...guests()].filter((x) => !process.argv[3] || x.id === process.argv[3]))
+    for (const weapon of heroes('strong').some((x) => x.id === h.id) ? WEAPONS : [NONE])
       for (const name of (process.argv[4] ? [process.argv[4]] : ['idle', 'walk', 'attack']) as DinoAnim[]) {
         const an = animFor(name, weapon.hold);
         const s = Math.round(an.dur * 12);

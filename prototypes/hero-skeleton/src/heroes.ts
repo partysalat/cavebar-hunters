@@ -1,14 +1,14 @@
 // PROTOTYPE - throwaway (JK-20). Heroes and weapons as data on the shared skeleton.
 import type { Part, Ramp, Shape, V, View } from './rig.ts';
 
-const ell = (cx: number, cy: number, rx: number, ry: number): V[] =>
+export const ell = (cx: number, cy: number, rx: number, ry: number): V[] =>
   Array.from({ length: 10 }, (_, i) => [cx + rx * Math.cos((i * Math.PI) / 5), cy + ry * Math.sin((i * Math.PI) / 5)]);
-const mirror = (p: V[]): V[] => p.map(([x, y]) => [-x, y]);
-const sh = (mat: string, pts: V[], o: Partial<Shape> = {}): Shape => ({ mat, pts, ...o });
+export const mirror = (p: V[]): V[] => p.map(([x, y]) => [-x, y]);
+export const sh = (mat: string, pts: V[], o: Partial<Shape> = {}): Shape => ({ mat, pts, ...o });
 
 // ---------- Colors: [line, dark, mid, light, highlight] ----------
 
-const BASE: Record<string, Ramp> = {
+export const BASE: Record<string, Ramp> = {
   skin: ['#6b2f22', '#b9654a', '#e2946c', '#f3b48a', '#ffd0a8'],
   leather: ['#23130c', '#4a2a19', '#6f4126', '#925a34', '#b67a4a'],
   wrap: ['#4a3826', '#9a8058', '#c6ab7c', '#e2cc9e', '#f4e6c2'],
@@ -38,7 +38,7 @@ export interface Hero {
 // ---------- Shared body: every Hero uses it ----------
 
 const muscle = (pts: V[], bevel: number): Shape => sh('skin', pts, { bevel, line: false }); // shading only, no outline
-const line = (pts: V[], r = 0.55, tone = 0): Shape => sh('skin', pts, { r, tone });
+export const line = (pts: V[], r = 0.55, tone = 0): Shape => sh('skin', pts, { r, tone });
 // Dark line between muscles: strong lines are the main ones, light lines are fine detail.
 const cut = (pts: V[], r = 0.55, tone = 0): Shape => ({ ...line(pts, r, tone), detail: tone ? 2 : 1 });
 
@@ -119,7 +119,7 @@ const necklace: Shape[] = [
 ];
 
 // Draw order per view. Same skeleton, other layers in front.
-const Z: Record<View, Record<string, number>> = {
+export const Z: Record<View, Record<string, number>> = {
   front: { cape: 0, hairBack: 1, quiver: 2, offhand: 3, legs: 4, torso: 6, skirt: 7, necklace: 8, upperO: 8.5, upperM: 8.6, mantle: 9, head: 10, foreO: 12.3, foreM: 12.4, weapon: 12.8, hand: 13 },
   back: { offhand: 0.5, foreO: 1, foreM: 1.1, weapon: 1.15, hand: 1.2, upperO: 2, upperM: 2.1, legs: 4, torso: 5, skirt: 6, necklace: 6, cape: 7, quiver: 8, mantle: 9, head: 10, hairBack: 11 },
 };
@@ -127,7 +127,7 @@ export const WEAPON_Z = (v: View) => Z[v].weapon;
 export const HAND_Z = (v: View) => Z[v].hand;
 export const OFFHAND_Z = (v: View) => Z[v].offhand;
 
-function body(view: View): Part[] {
+export function body(view: View): Part[] {
   const z = Z[view];
   return [
     ...['O', 'M'].flatMap((k, i) => [
@@ -146,7 +146,7 @@ function body(view: View): Part[] {
 
 // ---------- Build: how muscular the shared body is. The same shapes, only scaled. ----------
 
-export type BuildKey = 'soft' | 'strong' | 'max';
+export type BuildKey = 'soft' | 'strong' | 'max' | 'slim' | 'big' | 'child';
 interface Build {
   name: string;
   limb: number; // width of arms, legs and hands
@@ -154,20 +154,25 @@ interface Build {
   shoulder: number;
   head: number;
   detail: 0 | 1 | 2; // which muscle lines to draw
+  height?: number; // the whole body, 1 = a Hero. The pixel size stays the same.
 }
 export const BUILDS: Record<BuildKey, Build> = {
   soft: { name: 'Stocky', limb: 0.78, torso: 0.84, shoulder: 20.5, head: 0.92, detail: 0 },
   strong: { name: 'Strong', limb: 0.87, torso: 0.91, shoulder: 22.5, head: 0.88, detail: 1 },
   max: { name: 'Very muscular', limb: 1, torso: 1, shoulder: 25, head: 0.82, detail: 2 },
+  // Guests (JK-24)
+  slim: { name: 'Slim', limb: 0.68, torso: 0.72, shoulder: 17, head: 0.86, detail: 0 },
+  big: { name: 'Big', limb: 0.92, torso: 1.04, shoulder: 24.5, head: 0.88, detail: 0 },
+  child: { name: 'Child', limb: 0.74, torso: 0.74, shoulder: 17.5, head: 1.08, detail: 0, height: 0.68 },
 };
-const scale = (s: Shape, kx: number, ky: number): Shape => ({
+export const scale = (s: Shape, kx: number, ky: number): Shape => ({
   ...s,
   pts: s.pts.map(([x, y]) => [x * kx, y * ky]),
   pivot: s.pivot && [s.pivot[0] * kx, s.pivot[1] * ky],
   r: typeof s.r === 'number' ? s.r * ky : s.r && [s.r[0] * ky, s.r[1] * ky],
   tone: s.detail ? 1 : s.tone,
 });
-const withBuild = (h: HeroData, key: BuildKey): Hero => {
+export const withBuild = (h: HeroData, key: BuildKey): Hero => {
   const b = BUILDS[key];
   const fit = (p: Part): Part => {
     const [kx, ky] = p.bone === 'head' ? [b.head, b.head] : p.bone === 'torso' || p.bone === 'cape' ? [b.torso, 1] : p.bone.startsWith('foot') ? [1, 1] : [b.limb, 1];
@@ -175,11 +180,11 @@ const withBuild = (h: HeroData, key: BuildKey): Hero => {
   };
   return { ...h, build: key, parts: { front: h.parts.front.map(fit), back: h.parts.back.map(fit) } };
 };
-type HeroData = Omit<Hero, 'build'>;
+export type HeroData = Omit<Hero, 'build'>;
 
 // ---------- Shared face, with Hero-specific paint, hair and beard around it ----------
 
-const faceBase: Shape[] = [
+export const faceBase: Shape[] = [
   sh('skin', ell(-17, 19, 4, 5.5), { bevel: 4 }),
   sh('skin', ell(19, 19, 3, 5), { bevel: 4 }),
   sh('skin', [[-16, 30], [-17, 18], [-14, 8], [0, 3], [14, 8], [18, 18], [17, 30], [10, 38], [-9, 38]], { bevel: 9 }),
@@ -197,7 +202,7 @@ const features = (browMat: string): Shape[] => [
   sh(browMat, [[-12.5, 26.5], [-6, 25.4], [-0.5, 22.4]], { r: [1.7, 2.3], tone: 1 }),
   sh(browMat, [[16.5, 26.5], [11, 25.4], [5.5, 22.4]], { r: [1.7, 2.3], tone: 1 }),
 ];
-const grin: Shape[] = [
+export const grin: Shape[] = [
   sh('mouth', [[-6, 9], [2, 7.6], [10, 9], [8, 3.6], [2, 2], [-4, 3.6]], { tone: 0 }),
   sh('white', [[-4.6, 8], [2, 6.8], [8.8, 8], [7.4, 5.4], [2, 4.4], [-3.4, 5.4]], { tone: 2 }),
 ];
@@ -345,7 +350,7 @@ const orm: HeroData = {
 // ---------- Borr Second-Helping: Brute, red ----------
 
 // Spiky hair: an outer arc of spikes, then back along the hairline.
-const mane = (r0: number, r1: number, n: number, from: number, to: number, hairline: V[]): V[] => [
+export const mane = (r0: number, r1: number, n: number, from: number, to: number, hairline: V[]): V[] => [
   ...Array.from({ length: n * 2 + 1 }, (_, i): V => {
     const a = ((from + ((to - from) * i) / (n * 2)) * Math.PI) / 180;
     if (i % 2 === 0) return [Math.cos(a) * r0, 24 + Math.sin(a) * r0];
