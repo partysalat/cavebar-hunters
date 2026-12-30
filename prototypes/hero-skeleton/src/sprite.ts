@@ -16,7 +16,7 @@ export interface Pixels {
 }
 export const FPS = 12;
 
-const flip = (d: Uint8ClampedArray, w: number, h: number) => {
+export const flip = (d: Uint8ClampedArray, w: number, h: number) => {
   const o = new Uint8Array(d.length);
   for (let y = 0; y < h; y++) o.set(d.subarray(y * w * 4, (y + 1) * w * 4), (h - 1 - y) * w * 4);
   return o;

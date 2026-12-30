@@ -1,0 +1,693 @@
+// PROTOTYPE - throwaway. Dino skeleton test for Linear JK-21.
+// Question: which skeletons do the Dinos and the Boss Dino need, and how do they look and move next to a Hero?
+// Three variants of the facing directions, on the same Dino data: ?variant=A|B|C.
+//   A: 8 directions. B: 4 diagonals, like the Heroes. C: side view only. The view cone always shows the true direction.
+
+import * as THREE from 'three/webgpu';
+import { pass, uniform, texture, uv, vec2, vec3, vec4, normalMap, screenUV, smoothstep, mix, saturation } from 'three/tsl';
+import { dof } from 'three/addons/tsl/display/DepthOfFieldNode.js';
+import { bloom } from 'three/addons/tsl/display/BloomNode.js';
+import { floorTexture, rockTexture, fbm, type EnvTexture } from './env.ts';
+import { heroes, WEAPONS } from './heroes.ts';
+import { animFor } from './anims.ts';
+import { HERO_FRAME, type Frame } from './rig.ts';
+import { draw } from './sprite.ts';
+import { pixelTexture } from './tex.ts';
+import { dinos, type Dino, type Look } from './dinos.ts';
+import { heroes3d, WEAPONS3 } from './heroes3d.ts';
+import { anim3, pose3, steps, type DinoAnim } from './dinoanims.ts';
+import { drawTurned, FRAME8 } from './heroes8.ts';
+import type { Job } from './dinoworker.ts';
+
+// ---------- State (all of it is in the URL) ----------
+
+const VARIANTS = { A: '8 directions', B: '4 diagonals, like the Heroes', C: 'Side view only' };
+type VariantKey = keyof typeof VARIANTS;
+const url = new URL(location.href);
+const q = (k: string, d: string) => url.searchParams.get(k) ?? d;
+const state = {
+  variant: q('variant', 'A') as VariantKey,
+  cast: q('cast', 'all') as 'all' | 'flat' | 'heroes',
+  views: q('views', '4') as '4' | '2' | '8', // drawn directions in the 2D scene. 8 = flat drawings on 3D joints, not mirrored
+  anim: q('anim', 'idle') as DinoAnim,
+  look: q('look', 'chibi') as Look,
+  boss: q('boss', '2.7'),
+  warn: q('warn', 'both') as 'pose' | 'flash' | 'zone' | 'both',
+  cones: q('cones', 'on') as 'on' | 'off',
+  turn: q('turn', 'off') as 'on' | 'off',
+  zoom: q('zoom', 'game') as 'game' | 'close',
+};
+if (!(state.variant in VARIANTS)) state.variant = 'A';
+const RES = 96;
+const turned = () => state.cast === 'flat' && state.views === '8';
+
+// ---------- Renderer and scene: style A + camera C of the diorama prototype ----------
+
+const renderer = new THREE.WebGPURenderer({ antialias: false, forceWebGL: q('backend', '') === 'webgl' });
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+renderer.setSize(innerWidth, innerHeight);
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFShadowMap;
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+document.body.prepend(renderer.domElement);
+const scene = new THREE.Scene();
+scene.background = new THREE.Color('#050407');
+const PITCH = THREE.MathUtils.degToRad(55);
+const FOV = 15;
+const camera = new THREE.PerspectiveCamera(FOV, innerWidth / innerHeight, 0.5, 200);
+
+const envMat = (tex: EnvTexture, rx: number, ry: number) => {
+  const m = new THREE.MeshLambertNodeMaterial();
+  const ruv = uv().mul(vec2(rx, ry));
+  m.colorNode = texture(tex.color, ruv);
+  m.normalNode = normalMap(texture(tex.normal, ruv));
+  return m;
+};
+const floorTex = floorTexture(384, 256);
+const floor = new THREE.Mesh(new THREE.PlaneGeometry(24, 16), envMat(floorTex, 1, 1));
+floor.rotation.x = -Math.PI / 2;
+floor.receiveShadow = true;
+scene.add(floor);
+const rockTex = rockTexture(64);
+const rockMat = envMat(rockTex, 1, 1);
+for (const [r, x, z, seed] of [[1.3, 5, -3.5, 1], [0.6, 6.3, -1.8, 2], [0.8, -6.5, -4.3, 3], [1.5, 0.5, -5.4, 8], [1.2, -3, -5.2, 9]]) {
+  const geo = new THREE.DodecahedronGeometry(r, 1);
+  const p = geo.attributes.position as THREE.BufferAttribute;
+  for (let i = 0; i < p.count; i++) {
+    const v = new THREE.Vector3().fromBufferAttribute(p, i);
+    const k = 1 + (fbm(v.x * 2 + v.z * 1.3 + seed * 7, v.y * 2 + v.z * 0.7, seed, 1e6, 2) - 0.5) * 0.7;
+    p.setXYZ(i, v.x * k, v.y * k * 0.8, v.z * k);
+  }
+  geo.computeVertexNormals();
+  const m = new THREE.Mesh(geo, rockMat);
+  m.position.set(x, r * 0.3, z);
+  m.castShadow = m.receiveShadow = true;
+  scene.add(m);
+}
+scene.add(new THREE.HemisphereLight('#dfe4f4', '#a08c78', 2.7));
+const sun = new THREE.DirectionalLight('#ffe6c4', 2.4);
+sun.position.set(-6, 11, 7);
+sun.castShadow = true;
+sun.shadow.mapSize.set(2048, 2048);
+Object.assign(sun.shadow.camera, { left: -11, right: 11, top: 11, bottom: -11, near: 1, far: 40 });
+sun.shadow.bias = -0.0005;
+scene.add(sun);
+const torch = new THREE.PointLight('#ff9040', 4, 0, 2);
+torch.position.set(4, 1.8, -1.2);
+scene.add(torch);
+
+const focus = uniform(10);
+const pipeline = new THREE.RenderPipeline(renderer);
+const scenePass = pass(scene, camera);
+const sceneColor = scenePass.getTextureNode('output');
+const dofNode = dof(sceneColor, scenePass.getViewZNode(), focus, uniform(8), uniform(3)) as unknown as THREE.Node<'vec4'>;
+const hdr = dofNode.rgb.add(bloom(sceneColor, 0.25, 0.5, 1.1).rgb);
+const graded = saturation(hdr, uniform(0.95)).mul(uniform(new THREE.Color('#ffe8cc')));
+const contrasted = graded.sub(0.18).mul(1.0).add(0.18).max(vec3(0));
+const vig = smoothstep(0.25, 0.75, screenUV.sub(0.5).length()).mul(0.6);
+pipeline.outputNode = vec4(contrasted.mul(mix(vec3(1), uniform(new THREE.Color('#3a1606')), vig)), 1);
+
+// ---------- Sprites ----------
+
+const U = 50; // rig units per world unit: a Hero is 2 world units high
+const COS = Math.cos(PITCH);
+const SIN = Math.sin(PITCH);
+interface Sprite {
+  key: string;
+  frame?: Frame;
+  w: number;
+  h: number;
+  color: Uint8Array;
+  normal: Uint8Array;
+}
+const frames = new Map<string, Sprite>();
+let lastMs = 0;
+
+// Frames are drawn in web workers. Wanted frames go first, then the other animations of the same direction.
+const queue: Job[] = [];
+const later: Job[] = [];
+const asked = new Set<string>();
+const idle: Worker[] = [];
+const next = (w: Worker) => {
+  const j = queue.shift() ?? later.shift();
+  if (j) w.postMessage(j);
+  else idle.push(w);
+};
+for (let i = 0; i < Math.min(4, Math.max(1, (navigator.hardwareConcurrency || 4) - 2)); i++) {
+  const w = new Worker(new URL('./dinoworker.ts', import.meta.url), { type: 'module' });
+  w.onmessage = (e: MessageEvent<Sprite & { ms: number }>) => {
+    frames.set(e.data.key, e.data);
+    lastMs = e.data.ms;
+    next(w);
+  };
+  w.onerror = (e) => fail(e.message || 'worker failed');
+  idle.push(w);
+}
+function ask(d: Dino, is2d: boolean, name: DinoAnim, i: number, n: number, yaw: number, now = true): string {
+  const weapon = weapons[d.id] ?? '';
+  const key = [is2d, turned(), d.id, weapon, state.look, state.boss, name, i, yaw].join('|');
+  if (!asked.has(key)) {
+    asked.add(key);
+    const job: Job = { key, is2d, turned: turned(), look: state.look, boss: +state.boss, id: d.id, weapon, name, t: i / n, yaw, res: RES };
+    if (now && i === 0) queue.unshift(job); // the first frame of every character, then the rest
+    else (now ? queue : later).push(job);
+    const w = idle.pop();
+    if (w) next(w);
+  }
+  return key;
+}
+function askAll(d: Dino, is2d: boolean, yaw: number, first: DinoAnim) {
+  ask(d, is2d, 'idle', 0, steps(anim3(d, 'idle')), yaw);
+  for (const name of new Set<DinoAnim>([first, 'idle', 'attack', 'walk'])) {
+    const n = steps(anim3(d, name));
+    for (let i = 0; i < n; i++) ask(d, is2d, name, i, n, yaw, name === first);
+  }
+}
+
+const blank = () => pixelTexture(new Uint8Array(4), 1, 1, true);
+const plane = (f: Frame) => new THREE.PlaneGeometry(f.w / U, f.h / U).translate((f.w / 2 - f.x0) / U, (f.h / 2 - f.y0) / U, 0);
+const flatMat = (color: string, opacity: number) => new THREE.MeshBasicNodeMaterial({ color, opacity, transparent: true, depthWrite: false });
+
+const CONE = THREE.MathUtils.degToRad(70);
+interface Actor {
+  dino: Dino | null; // a Dino or a 3D Hero. null = a 2D Hero of the older prototype
+  old: number; // which 2D Hero
+  is2d: boolean; // a Dino as a flat drawing
+  frame: Frame;
+  color: THREE.TextureNode;
+  normal: THREE.TextureNode;
+  flash: { value: number };
+  mesh: THREE.Mesh;
+  proxy: THREE.Mesh;
+  cone: THREE.Mesh | null;
+  zone: THREE.Group | null;
+  x: number;
+  z: number;
+  heading: number; // true direction on the ground in degrees: 0 = right, 90 = to the camera
+  yaw: number; // direction that is drawn
+  clock: number;
+  moving: boolean;
+  attacking: boolean; // Space
+  dir: 1 | -1; // -1 = the shown drawing is mirrored
+  sprite: Sprite | null;
+  shown: string;
+  size: string;
+}
+function actor(dino: Dino | null, x: number, z: number, heading: number, old = 0, is2d = false): Actor {
+  const frame = !dino && turned() ? FRAME8 : HERO_FRAME; // the first picture of a Dino or 3D Hero brings its own size
+  const geo = plane(frame);
+  const color = texture(blank());
+  const normal = texture(blank());
+  const flash = uniform(0);
+  const mat = new THREE.MeshLambertNodeMaterial();
+  mat.colorNode = color;
+  mat.normalNode = normalMap(normal, uniform(new THREE.Vector2(0.45, 0.45)));
+  mat.emissiveNode = vec3(1, 0.86, 0.6).mul(flash);
+  mat.alphaTest = 0.5;
+  mat.side = mat.shadowSide = THREE.DoubleSide;
+  const mesh = new THREE.Mesh(geo, mat);
+  mesh.rotation.order = 'YXZ';
+  const proxyMat = new THREE.MeshLambertNodeMaterial();
+  proxyMat.colorNode = color;
+  proxyMat.alphaTest = 0.5;
+  proxyMat.side = proxyMat.shadowSide = THREE.DoubleSide;
+  proxyMat.colorWrite = proxyMat.depthWrite = false;
+  const proxy = new THREE.Mesh(geo, proxyMat);
+  proxy.castShadow = true;
+  scene.add(mesh, proxy);
+  let cone: THREE.Mesh | null = null;
+  let zone: THREE.Group | null = null;
+  if (dino?.zone) {
+    cone = new THREE.Mesh(new THREE.CircleGeometry(dino.id === 'boss' ? 5.5 : 3.6, 32, -CONE / 2, CONE).rotateX(-Math.PI / 2), flatMat('#ffd060', 0.2));
+    zone = new THREE.Group();
+    const [d, rx, rz] = dino.zone!.map((v) => (v * dino.scale) / U);
+    const disc = new THREE.CircleGeometry(1, 40).rotateX(-Math.PI / 2);
+    const ring = new THREE.Mesh(new THREE.RingGeometry(0.94, 1, 48).rotateX(-Math.PI / 2), flatMat('#ff5030', 0.9));
+    const fill = new THREE.Mesh(disc, flatMat('#ff3018', 0.4));
+    for (const m of [ring, fill]) {
+      m.position.x = d;
+      m.scale.set(rx, 1, rz);
+      zone.add(m);
+    }
+    fill.position.y = 0.005;
+    scene.add(cone, zone);
+  }
+  return { dino, old, is2d, frame, color, normal, flash, mesh, proxy, cone, zone, x, z, heading, yaw: heading, clock: x * 0.37 + 9, moving: false, attacking: false, dir: 1, sprite: null, shown: '', size: '' };
+}
+const HEROES = heroes('strong');
+const weapons: Record<string, string> = { borr: 'club', ulf: 'bow', tikk: 'hammer', orm: 'staff' };
+const weaponOf = (id: string) => WEAPONS.find((w) => w.id === weapons[id])!;
+let actors: Actor[] = [];
+let active = 0;
+function build(keep = true) {
+  const old = actors;
+  for (const a of old) for (const o of [a.mesh, a.proxy, a.cone, a.zone]) if (o) scene.remove(o);
+  const party = heroes3d(weapons);
+  const [nicker, cap, honey, boss] = dinos(state.look, +state.boss);
+  const is2d = state.cast === 'flat';
+  actors =
+    state.cast !== 'heroes'
+      ? [
+          ...party.map((h, i) => actor(is2d ? null : h, -7.4 + i * 2.2, 3.3, [30, 60, 60, 30][i], i)),
+          actor(nicker, 2.4, 3.3, 150, 0, is2d), actor(cap, 5.6, 3, 120, 0, is2d), actor(honey, -5.4, -0.7, 30, 0, is2d), actor(boss, 0.2, -0.7, 35, 0, is2d),
+        ]
+      : [...party.map((h, i) => actor(h, -4.8 + i * 3.2, 3.4, 45)), ...party.map((_, i) => actor(null, -4.8 + i * 3.2, -0.3, 45, i))];
+  active = Math.min(active, actors.length - 1);
+  if (!keep) return;
+  old.forEach((o, i) => Object.assign(actors[i], { x: o.x, z: o.z, heading: o.heading, yaw: o.yaw, clock: o.clock }));
+}
+
+// How far the nearest foot is drawn below the ground point of the Dino, in units.
+const feetBelow = (d: Dino) => (Math.max(...Object.values(d.skeleton.legs).map((l) => Math.hypot(...l.foot))) + 10) * d.scale * 0.47;
+
+const norm = (a: number) => ((a % 360) + 360) % 360;
+const diff = (a: number, b: number) => norm(a - b + 180) - 180;
+// Which direction to draw for the true direction. Keeps the last one near a border, so the sprite does not flicker.
+function drawnYaw(a: Actor): number {
+  const v = a.dino && !a.is2d ? state.variant : 'B'; // the flat drawings have only front and back
+  const options = state.cast === 'flat' && state.views === '2' ? [45, 135] : turned() || v === 'A' ? [0, 45, 90, 135, 180, 225, 270, 315] : v === 'B' ? [45, 135, 225, 315] : [0, 180];
+  let best = options.includes(a.yaw) ? a.yaw : options[0];
+  for (const o of options) if (Math.abs(diff(a.heading, o)) < Math.abs(diff(a.heading, best)) - 8) best = o;
+  return best;
+}
+
+function show(a: Actor, p: Sprite) {
+  if (p.key === a.shown) return;
+  a.shown = p.key;
+  a.sprite = p;
+  const size = `${p.w}x${p.h}`;
+  if (a.size !== size) {
+    a.size = size;
+    if (p.frame) {
+      a.frame = p.frame;
+      a.mesh.geometry.dispose();
+      a.mesh.geometry = a.proxy.geometry = plane(p.frame);
+    }
+    a.color.value.dispose();
+    a.normal.value.dispose();
+    a.color.value = pixelTexture(p.color, p.w, p.h, true);
+    a.normal.value = pixelTexture(p.normal, p.w, p.h, false);
+  } else {
+    (a.color.value.image as any).data = p.color;
+    (a.normal.value.image as any).data = p.normal;
+    a.color.value.needsUpdate = a.normal.value.needsUpdate = true;
+  }
+}
+// Directions to the left are the mirrored drawing of the direction to the right.
+function showDino(a: Actor, name: DinoAnim, t: number): 1 | -1 {
+  const d = a.dino!;
+  const n = steps(anim3(d, name));
+  const i = Math.floor(t * n + 1e-6) % n;
+  const mirror = d.body !== 'hero' && !turned() && a.yaw > 90 && a.yaw < 270; // a mirrored Hero would hold the weapon in the other hand
+  const yaw = mirror ? norm(180 - a.yaw) : a.yaw;
+  askAll(d, a.is2d, yaw, name);
+  const key = ask(d, a.is2d, name, i, n, yaw);
+  // Until the first drawing is ready, stand still, so no character stays invisible.
+  const p = frames.get(key) ?? (a.sprite ? undefined : frames.get(ask(d, a.is2d, 'idle', 0, steps(anim3(d, 'idle')), yaw)));
+  const waiting = frames.has(key) ? -1 : later.findIndex((x) => x.key === key);
+  if (waiting >= 0) queue.unshift(...later.splice(waiting, 1)); // on screen now, so draw it next
+  if (p) {
+    show(a, p);
+    a.dir = mirror ? -1 : 1;
+  }
+  return a.dir; // a missing frame keeps the last one
+}
+
+// ---------- UI ----------
+
+const $ = (id: string) => document.getElementById(id)!;
+const rows: [string, keyof typeof state, [string, string][]][] = [
+  ['Scene (C)', 'cast', [['all', 'All 3D'], ['flat', 'All 2D'], ['heroes', 'Heroes 2D + 3D']]],
+  ['Animation', 'anim', [['idle', 'Idle (1)'], ['walk', 'Walk (2)'], ['attack', 'Big attack (3)']]],
+  ['Attack warning', 'warn', [['pose', 'Pose only'], ['flash', '+ Flash'], ['zone', '+ Ground area'], ['both', '+ Both']]],
+  ['Boss Dino size', 'boss', [['2.2', '2.2x'], ['2.7', '2.7x'], ['3.2', '3.2x']]],
+  ['Proportions', 'look', [['chibi', 'Chibi'], ['natural', 'Natural']]],
+  ['View cones (V)', 'cones', [['on', 'On'], ['off', 'Off']]],
+  ['Turn around (T)', 'turn', [['on', 'On'], ['off', 'Off']]],
+  ['Camera', 'zoom', [['game', 'Game'], ['close', 'Close-up (Z)']]],
+];
+function set(k: string, v: string) {
+  const from = state.cast;
+  (state as any)[k] = v;
+  if (k === 'look' || k === 'boss' || k === 'views') build();
+  if (k === 'cast' && v !== from) build(v !== 'heroes' && from !== 'heroes'); // 2D and 3D swap in place
+  if (k === 'anim') for (const a of actors) a.clock = 0;
+  refresh();
+}
+function refresh() {
+  $('panel').replaceChildren(
+    ...rows.flatMap(([label, k, opts]) => {
+      const l = document.createElement('span');
+      l.textContent = label;
+      const box = document.createElement('div');
+      for (const [v, text] of opts) {
+        const b = document.createElement('button');
+        b.textContent = text;
+        b.className = state[k] === v ? 'on' : '';
+        b.onclick = () => (set(k, v), b.blur());
+        box.append(b);
+      }
+      return [l, box];
+    }),
+  );
+  for (const [k, v] of Object.entries(state)) url.searchParams.set(k, v);
+  try {
+    history.replaceState(null, '', url);
+  } catch {}
+  $('label').textContent = state.cast === 'flat' ? VIEWS[state.views] : `${state.variant} (${VARIANTS[state.variant]})`;
+}
+const VIEWS = { '4': '2D: 4 directions, mirrored', '8': '2D + 3D: 8 directions, no mirror', '2': '2D: 2 directions, front only' };
+const cycle = (d: number) => state.cast === 'flat' ? set('views', '482'[('482'.indexOf(state.views) + d + 3) % 3]) : set('variant', 'ABC'[('ABC'.indexOf(state.variant) + d + 3) % 3]);
+$('prev').onclick = () => cycle(-1);
+$('next').onclick = () => cycle(1);
+
+let verdictUntil = 0;
+function verdict(text: string, color: string) {
+  $('dodge').textContent = text;
+  $('dodge').style.color = color;
+  verdictUntil = performance.now() + 1100;
+}
+const DODGE = 0.25; // seconds before the hit in which a Dodge works. The flash marks the same time.
+const attackOf = (a: Actor) => {
+  const an = anim3(a.dino!, 'attack');
+  return { an, sec: a.clock % (an.dur + 0.8), hit: an.strike! * an.dur, warn: an.warn! * an.dur };
+};
+function dodge() {
+  const a = actors[active];
+  if (!a.dino || a.dino.body === 'hero') return verdict('Select a Dino first (Next / Tab)', '#e8e2d4');
+  if (!(a.attacking || state.anim === 'attack')) return verdict('Start an attack first (Attack / F)', '#e8e2d4');
+  const { sec, hit, warn } = attackOf(a);
+  const early = hit - sec;
+  if (early >= 0 && early <= DODGE) verdict('DODGE!', '#9cf07c');
+  else if (early > DODGE && sec > warn) verdict(`Too early (${(early - DODGE).toFixed(2)} s)`, '#ffc050');
+  else if (early < 0 && early > -0.5) verdict(`Too late (${(-early).toFixed(2)} s)`, '#ff7050');
+}
+
+const keys = new Set<string>();
+function press(code: string, shift = false) {
+  if (code === 'KeyQ') cycle(-1);
+  if (code === 'KeyE') cycle(1);
+  if (code === 'Digit1') set('anim', 'idle');
+  if (code === 'Digit2') set('anim', 'walk');
+  if (code === 'Digit3') set('anim', 'attack');
+  if (code === 'KeyV') set('cones', state.cones === 'on' ? 'off' : 'on');
+  if (code === 'KeyT') set('turn', state.turn === 'on' ? 'off' : 'on');
+  if (code === 'KeyZ') set('zoom', state.zoom === 'game' ? 'close' : 'game');
+  if (code === 'KeyC') set('cast', { all: 'flat', flat: 'heroes', heroes: 'all' }[state.cast]);
+  if (code === 'KeyX') {
+    const id = actors[active].dino?.id ?? HEROES[actors[active].old].id;
+    if (id in weapons) {
+      weapons[id] = WEAPONS3[(WEAPONS3.findIndex((w) => w.id === weapons[id]) + 1) % WEAPONS3.length].id;
+      build();
+    } else verdict('Only Heroes have weapons', '#e8e2d4');
+  }
+  if (code === 'KeyR') {
+    const a = actors[active]; // turn until another direction is drawn
+    for (let i = 0; i < 8; i++) {
+      a.heading = norm(a.heading + 45);
+      if (drawnYaw(a) !== a.yaw) break;
+    }
+  }
+  if (code === 'KeyF') Object.assign(actors[active], { attacking: true, clock: 0 });
+  if (code === 'Space') dodge();
+  if (code === 'Tab') active = (active + (shift ? actors.length - 1 : 1)) % actors.length;
+}
+addEventListener('keydown', (e) => {
+  keys.add(e.code);
+  if (e.code === 'Space' || e.code === 'Tab') e.preventDefault();
+  if (!e.repeat) press(e.code, e.shiftKey);
+});
+// Touch: buttons for the keys, and hold a finger on the scene to walk in that direction.
+for (const b of document.querySelectorAll<HTMLButtonElement>('#touch button')) b.onclick = () => (b.dataset.key === 'menu' ? $('panel').classList.toggle('open') : press(b.dataset.key!));
+let finger: [number, number] = [0, 0];
+const steer = (e: PointerEvent) => {
+  if (e.pointerType === 'mouse' || !(e.target instanceof HTMLCanvasElement)) return;
+  const [x, y] = [e.clientX - innerWidth / 2, e.clientY - innerHeight / 2];
+  finger = Math.hypot(x, y) > 30 ? [x, y] : [0, 0];
+};
+addEventListener('pointerdown', steer);
+addEventListener('pointermove', (e) => finger.some(Boolean) && steer(e));
+for (const n of ['pointerup', 'pointercancel']) addEventListener(n, () => (finger = [0, 0]));
+addEventListener('keyup', (e) => keys.delete(e.code));
+addEventListener('blur', () => keys.clear());
+addEventListener('resize', () => {
+  if (flat) sizeFlat();
+  else renderer.setSize(innerWidth, innerHeight);
+  camera.aspect = innerWidth / innerHeight;
+});
+
+// ---------- Loop ----------
+
+// Sharp sprites: cancel the perspective size change, then move the sprite onto the nearest whole screen pixel.
+const view3 = new THREE.Vector3();
+function fitToPixels(mesh: THREE.Mesh, dir: number, dist: number, px: number, push: number) {
+  view3.copy(mesh.position).applyMatrix4(camera.matrixWorldInverse);
+  const k0 = -view3.z / dist;
+  // Feet that are nearer to the camera are drawn below the origin. Move the sprite toward the camera, or the floor hides them.
+  const k = k0 - push / dist;
+  view3.multiplyScalar(k / k0);
+  mesh.scale.set(dir * k, k, 1);
+  const el = surface;
+  const snap = (v: number, size: number) => (Math.round(v / k / px - (size % 2) / 2) + (size % 2) / 2) * px * k;
+  view3.x = snap(view3.x, el.width);
+  view3.y = snap(view3.y, el.height);
+  mesh.position.copy(view3.applyMatrix4(camera.matrixWorld));
+}
+
+const timer = new THREE.Timer();
+const target = new THREE.Vector3(0, 0.8, 0.4);
+let fps = 60;
+let backend = '';
+function frame() {
+  timer.update();
+  const dt = THREE.MathUtils.clamp(timer.getDelta(), 0, 0.1);
+  if (dt) fps += (1 / dt - fps) * 0.05;
+  const on = (...c: string[]) => (c.some((k) => keys.has(k)) ? 1 : 0);
+  const dx = on('KeyD', 'ArrowRight') - on('KeyA', 'ArrowLeft') || finger[0];
+  const dz = on('KeyS', 'ArrowDown') - on('KeyW', 'ArrowUp') || finger[1];
+  const dirs: number[] = [];
+
+  actors.forEach((a, i) => {
+    const moving = i === active && (dx !== 0 || dz !== 0);
+    if (moving !== a.moving) a.clock = 0;
+    a.moving = moving;
+    if (moving) {
+      a.attacking = false;
+      const l = Math.hypot(dx, dz);
+      const speed = a.dino ? 1.1 + a.dino.scale * 0.5 : 2.4;
+      a.x = THREE.MathUtils.clamp(a.x + (dx / l) * speed * dt, -8, 8);
+      a.z = THREE.MathUtils.clamp(a.z + (dz / l) * speed * dt, -4, 5);
+      const goal = norm((Math.atan2(dz, dx) * 180) / Math.PI);
+      a.heading = norm(a.heading + THREE.MathUtils.clamp(diff(goal, a.heading), -400 * dt, 400 * dt));
+    } else if (state.turn === 'on' && a.dino) a.heading = norm(a.heading + 40 * dt);
+    a.yaw = drawnYaw(a);
+    a.clock += dt;
+
+    let [mx, mz] = [0, 0];
+    if (!a.dino) {
+      const view = a.yaw > 180 ? 'back' : 'front';
+      const h = HEROES[a.old];
+      const w = weaponOf(h.id);
+      const name = moving ? 'walk' : a.attacking ? 'attack' : state.anim;
+      const dur = animFor(name, w.hold).dur;
+      if (a.attacking && a.clock >= dur) a.attacking = false;
+      const sec = a.clock % (name === 'attack' ? dur + 0.8 : dur);
+      const [n2, s2] = sec < dur ? ([name, sec] as const) : (['idle', 0] as const);
+      show(a, (turned() ? drawTurned(h, w, a.yaw, n2, s2, RES) : draw('A', h, w, view, n2, s2, RES)) as Sprite);
+      dirs.push(!turned() && a.yaw > 90 && a.yaw < 270 ? -1 : 1);
+    } else {
+      const fight = !moving && (a.attacking || state.anim === 'attack');
+      let zone = 0;
+      a.flash.value = 0;
+      if (fight) {
+        const { an, sec, hit, warn } = attackOf(a);
+        if (a.attacking && a.clock >= an.dur) a.attacking = false;
+        const t = Math.min(0.9999, sec / an.dur);
+        dirs.push(sec < an.dur ? showDino(a, 'attack', t) : showDino(a, 'idle', 0));
+        const move = sec < an.dur ? ((pose3(an, Math.floor(t * steps(an)) / steps(an)).move ?? 0) * a.dino.scale) / U : 0;
+        mx = Math.cos(THREE.MathUtils.degToRad(a.heading)) * move;
+        mz = Math.sin(THREE.MathUtils.degToRad(a.heading)) * move;
+        if (sec > warn && sec < hit + 0.12) zone = Math.min(1, (sec - warn) / (hit - warn));
+        if ((state.warn === 'flash' || state.warn === 'both') && hit - sec > 0 && hit - sec < DODGE) a.flash.value = 0.55 * ((hit - sec) / DODGE);
+      } else {
+        const name = moving ? 'walk' : state.anim;
+        dirs.push(showDino(a, name, (a.clock / anim3(a.dino, name).dur) % 1));
+      }
+      if (a.zone && a.cone && a.dino.zone) {
+        a.zone.visible = zone > 0 && (state.warn === 'zone' || state.warn === 'both');
+        a.zone.position.set(a.x, 0.03, a.z);
+        a.zone.rotation.y = -THREE.MathUtils.degToRad(a.heading);
+        const [, rx, rz] = a.dino.zone.map((v) => (v * a.dino!.scale) / U);
+        a.zone.children[1].scale.set(rx * zone || 0.001, 1, rz * zone || 0.001);
+        a.cone.visible = state.cones === 'on' && !fight;
+        a.cone.position.set(a.x, 0.02, a.z);
+        a.cone.rotation.y = -THREE.MathUtils.degToRad(a.heading);
+        (a.cone.material as THREE.MeshBasicNodeMaterial).opacity = i === active ? 0.34 : 0.2;
+      }
+    }
+    a.mesh.position.set(a.x + mx, 0.05, a.z + mz);
+    a.proxy.scale.x = dirs[i];
+    a.mesh.rotation.y = 0;
+    a.mesh.rotation.x = -PITCH;
+    a.proxy.position.copy(a.mesh.position);
+    a.proxy.rotation.y = Math.atan2(sun.position.x, sun.position.z);
+  });
+  if (performance.now() > verdictUntil) $('dodge').textContent = '';
+
+  // The camera height follows the window, so one sprite pixel is a whole number of screen pixels: 2 at 1080p.
+  const H = surface.height;
+  const narrow = surface.width < H; // a phone: show at least 7 world units, and follow the selected character
+  const byHeight = Math.max(state.zoom === 'game' ? 1 : 2, Math.round(H / 48 / (state.zoom === 'game' ? 11 : 5.6)));
+  const viewH = H / 48 / (narrow ? Math.max(1, Math.min(byHeight, Math.floor(surface.width / 48 / (state.zoom === 'game' ? 7 : 3.5)))) : byHeight);
+  const dist = viewH / 2 / Math.tan(THREE.MathUtils.degToRad(FOV) / 2);
+  const cur = actors[active];
+  const tall = cur.dino?.id === 'boss' ? 1.9 : 0.8;
+  target.lerp(new THREE.Vector3(state.zoom === 'game' && !narrow ? cur.x * 0.15 : cur.x, state.zoom === 'game' ? 0.8 : tall, state.zoom === 'game' ? 0 : cur.z - 0.5), 1 - Math.exp(-dt * 5));
+  camera.position.set(target.x, target.y + Math.sin(PITCH) * dist, target.z + Math.cos(PITCH) * dist);
+  camera.lookAt(target);
+  camera.near = dist * 0.3;
+  camera.far = dist + 40;
+  camera.updateProjectionMatrix();
+  camera.updateMatrixWorld();
+  actors.forEach((a, i) => fitToPixels(a.mesh, dirs[i], dist, viewH / H, a.dino ? (feetBelow(a.dino) / U) * (COS / SIN) : 0));
+  focus.value = dist - (state.zoom === 'game' ? 0 : 0.5);
+  if (flat) drawFlat(H / viewH);
+  else pipeline.render();
+
+  const d = cur.dino;
+  $('hud').textContent =
+    `PROTOTYPE - throwaway (JK-21, JK-24)\n${fps.toFixed(0)} fps · ${backend} · last Dino frame ${lastMs.toFixed(0)} ms · ${frames.size} cached, ${queue.length + later.length} waiting\n` +
+    `1 sprite pixel = ${((H / viewH) * (2 / RES)).toFixed(2)} screen pixels\n\n` +
+    (d
+      ? `${d.name}${cur.is2d ? ' (2D drawing)' : ''}\nskeleton: ${d.body === 'hero' ? 'Hero' : d.body + '-legged'}, ${Object.keys(d.skeleton.bones).length} bones + ${Object.keys(d.skeleton.legs).length} legs${d.skeleton.arms ? ' + 2 arms' : ''}\nattack: ${d.attack}${cur.is2d ? '' : ` · parts: ${d.parts.length}`}\ndirection ${cur.heading.toFixed(0)}°, drawn as ${cur.yaw}°\n\n`
+      : `${HEROES[cur.old].name}\n${turned() ? '2D drawings on 3D joints' : '2D skeleton of the older prototype'}\ndirection ${cur.heading.toFixed(0)}°, drawn as ${cur.yaw}°\n\n`) +
+    `Q / E   variant\nTab     next character\nWASD    move\nR       turn 45°\n1 2 3   idle, walk, big attack\nF       one attack\nSpace   Dodge the selected Dino\nX       next weapon (Heroes)\nC V T Z scene, cones, turn around, close-up`;
+}
+
+// ---------- No GPU: a plain 2D canvas. It has no light, depth blur or rocks, but the same characters and timing. ----------
+
+let surface: HTMLCanvasElement = renderer.domElement;
+let flat: CanvasRenderingContext2D | null = null;
+const images = new Map<string, HTMLCanvasElement>();
+const toImage = (key: string, data: Uint8Array, w: number, h: number) => {
+  let c = images.get(key);
+  if (!c) {
+    c = document.createElement('canvas');
+    [c.width, c.height] = [w, h];
+    const px = new ImageData(w, h);
+    for (let y = 0; y < h; y++) px.data.set(data.subarray(y * w * 4, (y + 1) * w * 4), (h - 1 - y) * w * 4);
+    c.getContext('2d')!.putImageData(px, 0, 0);
+    images.set(key, c);
+  }
+  return c;
+};
+function sizeFlat() {
+  const r = Math.min(devicePixelRatio, 2);
+  [surface.width, surface.height] = [Math.round(innerWidth * r), Math.round(innerHeight * r)];
+}
+const spot = new THREE.Vector3();
+const toScreen = (x: number, y: number, z: number): [number, number] => {
+  spot.set(x, y, z).project(camera);
+  return [((spot.x + 1) / 2) * surface.width, ((1 - spot.y) / 2) * surface.height];
+};
+function drawFlat(perUnit: number) {
+  const c = flat!;
+  const { width: W, height: H } = surface;
+  c.imageSmoothingEnabled = false;
+  c.fillStyle = '#050407';
+  c.fillRect(0, 0, W, H);
+  // Floor: one texture row per thin strip of the screen.
+  const tex = toImage('floor', floorTex.color.image.data as Uint8Array, 384, 256);
+  const ground = (px: number, py: number) => {
+    spot.set((px / W) * 2 - 1, 1 - (py / H) * 2, 0.5).unproject(camera).sub(camera.position);
+    const t = -camera.position.y / spot.y;
+    return [camera.position.x + spot.x * t, camera.position.z + spot.z * t];
+  };
+  for (let y = 0; y < H; y += 4) {
+    const [x0, z] = ground(0, y + 2);
+    const [x1] = ground(W, y + 2);
+    if (z > -8 && z < 8) c.drawImage(tex, ((x0 + 12) / 24) * 384, Math.floor(((z + 8) / 16) * 256), ((x1 - x0) / 24) * 384, 1, 0, y, W, 4);
+  }
+  c.fillStyle = 'rgba(30, 14, 4, 0.35)'; // near the dark, warm grade of the real scene
+  c.fillRect(0, 0, W, H);
+  const area = (pts: [number, number][], fill: string, line = '') => {
+    c.beginPath();
+    for (const [x, z] of pts) c.lineTo(...toScreen(x, 0, z));
+    c.closePath();
+    c.fillStyle = fill;
+    c.fill();
+    if (line) [c.strokeStyle, c.lineWidth] = [line, 5];
+    if (line) c.stroke();
+  };
+  const arc = (x: number, z: number, rx: number, rz: number, turn: number, from = 0, to = Math.PI * 2): [number, number][] =>
+    Array.from({ length: 33 }, (_, i) => {
+      const t = from + ((to - from) * i) / 32;
+      const [u, v] = [Math.cos(t) * rx, Math.sin(t) * rz];
+      return [x + u * Math.cos(turn) - v * Math.sin(turn), z + u * Math.sin(turn) + v * Math.cos(turn)];
+    });
+  for (const a of actors) {
+    const turn = THREE.MathUtils.degToRad(a.heading);
+    const long = a.dino ? feetBelow(a.dino) / 22 : 0.9;
+    area(arc(a.x + 0.1, a.z - 0.1, long, long * 0.7, turn), 'rgba(0, 0, 0, 0.35)');
+    if (a.cone?.visible) area([[a.x, a.z], ...arc(a.x, a.z, a.dino!.id === 'boss' ? 5.5 : 3.6, a.dino!.id === 'boss' ? 5.5 : 3.6, turn, -CONE / 2, CONE / 2)], 'rgba(255, 208, 96, 0.22)');
+    if (a.zone?.visible) {
+      const [d, rx, rz] = a.dino!.zone!.map((v) => (v * a.dino!.scale) / U);
+      const k = a.zone.children[1].scale.x / rx;
+      const [x, z] = [a.x + Math.cos(turn) * d, a.z + Math.sin(turn) * d];
+      area(arc(x, z, rx, rz, turn), 'rgba(255, 48, 24, 0.1)', '#ff5030');
+      area(arc(x, z, rx * k, rz * k, turn), 'rgba(255, 48, 24, 0.45)');
+    }
+  }
+  const t = (perUnit * 2) / RES; // screen pixels per sprite pixel
+  for (const a of [...actors].sort((p, q2) => p.z - q2.z)) {
+    if (!a.sprite) continue;
+    const [x, y] = toScreen(a.mesh.position.x, a.mesh.position.y, a.mesh.position.z);
+    const k = RES / 100;
+    c.save();
+    c.translate(Math.round(x), Math.round(y));
+    c.scale(Math.sign(a.mesh.scale.x) * t, t);
+    const img = toImage(a.sprite.key, a.sprite.color, a.sprite.w, a.sprite.h);
+    const [ix, iy] = [-Math.round(a.frame.x0 * k), Math.round(a.frame.y0 * k) - a.sprite.h];
+    c.drawImage(img, ix, iy);
+    if (a.flash.value > 0) {
+      c.globalCompositeOperation = 'lighter';
+      c.globalAlpha = Math.min(1, a.flash.value * 1.6);
+      c.drawImage(img, ix, iy);
+    }
+    c.restore();
+  }
+}
+
+async function main() {
+  try {
+    await renderer.init();
+    backend = (renderer.backend as { isWebGPUBackend?: boolean }).isWebGPUBackend ? 'webgpu' : 'webgl';
+  } catch (err) {
+    console.warn('No WebGPU and no WebGL2, so this page uses a 2D canvas.', err);
+    renderer.domElement.remove();
+    surface = document.createElement('canvas');
+    document.body.prepend(surface);
+    flat = surface.getContext('2d')!;
+    sizeFlat();
+    backend = '2D canvas (no GPU)';
+    $('note').textContent = 'No GPU here: simple view, no light';
+  }
+  active = +q('active', '0');
+  build();
+  refresh();
+  if (!flat) renderer.setAnimationLoop(frame);
+  else {
+    const loop = () => {
+      frame();
+      requestAnimationFrame(loop);
+    };
+    loop();
+  }
+}
+function fail(err: unknown) {
+  const el = $('error');
+  el.style.display = 'grid';
+  el.textContent = String((err as Error)?.stack ?? err);
+  console.error(err);
+}
+main().catch(fail);

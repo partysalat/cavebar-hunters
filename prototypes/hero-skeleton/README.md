@@ -37,3 +37,51 @@ The panel changes the animation, view, build (how muscular the Heroes are), Hero
 - `src/main.ts`: the scene, in the look from the diorama prototype (JK-5).
 - `tools/check.ts <build>`: draws every Hero, weapon, view and animation. It fails if a sprite touches the frame edge.
 - `tools/sheet.ts`: writes a PNG contact sheet without a browser.
+
+# PROTOTYPE - throwaway: Dino skeletons (JK-21)
+
+This prototype answers one question. Which skeletons do the Dinos and the Boss Dino need, and how do they look and move?
+
+## Result
+
+- Flat 2D drawings on 3D joints, in 8 directions, for the Dinos and the Heroes. Nothing is mirrored.
+- Two skeletons: two-legged and four-legged. The Boss Dino is a larger two-legged Dino, at 2.7x.
+- Chibi proportions. A big attack shows a flash and a ground area as the warning.
+- A hand with a weapon is a fist on the shaft. It turns with the weapon.
+
+The ticket JK-21 has the full decision.
+
+## Run
+
+Run `npm run dev` and open `/dinos.html?cast=flat&views=8`.
+
+A browser without WebGPU and WebGL2 shows a simple 2D view. On a phone, use the buttons, and hold a finger on the scene to walk.
+
+## Variants (`?variant=`)
+
+- **A "8 directions"**: the sprite turns in steps of 45 degrees.
+- **B "4 diagonals, like the Heroes"**: front and back, left and right.
+- **C "Side view only"**: left and right.
+
+In the 2D scene, the arrows change how the drawings turn:
+
+- **4 directions**: front and back. The left side is a mirror image.
+- **8 directions (chosen)**: the same drawings on 3D joints. Nothing is mirrored, so a weapon stays in the same hand.
+- **2 directions**: front only.
+
+All variants use the same data. The view cone always shows the true direction.
+
+The panel changes the animation, attack warning, Boss Dino size and proportions. Press F for one big attack. Press Space to Dodge. Press C for the next scene: 3D, everything in 2D, and the 2D Heroes next to the 3D Heroes. Press X to change the weapon of a Hero.
+
+## What is in it
+
+- `src/dinorig.ts`: a 3D skeleton as data, leg IK, projection and the pixel drawing. It does not import three.js.
+- `src/dinos.ts`: the two skeletons and the four Dinos.
+- `src/dinoanims.ts`: the key poses. Each skeleton has one idle and one walk. There are three big attacks.
+- `src/heroes3d.ts`: the four Heroes and four weapons on one 3D skeleton (JK-24).
+- `src/dinos2d.ts`: the four Dinos as flat drawings, with the same key poses.
+- `src/heroes8.ts`: the 2D Hero drawings on 3D joints, for 8 directions.
+- `src/dinoworker.ts`: draws the frames in web workers.
+- `src/dinosmain.ts`: the scene.
+- `tools/dinocheck.ts [look] [dino] [animation]`: draws each frame and fails if one is cut off. Set `FLAT=1` for the 2D Dinos. Set `FLAT=8` for the 2D Dinos and Heroes with 8 directions.
+- `tools/dinosheet.ts`: writes a PNG contact sheet without a browser.

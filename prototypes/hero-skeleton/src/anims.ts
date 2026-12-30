@@ -1,6 +1,6 @@
 // PROTOTYPE - throwaway (JK-20). Animations as data, plus the function that places all parts for one pose.
 import { at, solve, type Placed, type Pose, type Shape, type V, type View } from './rig.ts';
-import { BUILDS, OFFHAND_Z, WEAPON_Z, type Hero, type Hold, type Weapon } from './heroes.ts';
+import { BUILDS, fist, HAND_Z, OFFHAND_Z, WEAPON_Z, type Hero, type Hold, type Weapon } from './heroes.ts';
 
 export type AnimName = 'idle' | 'walk' | 'attack';
 type Key = Partial<Pose> & { t: number };
@@ -13,9 +13,9 @@ export interface Anim {
 const REST: Pose = { hip: [0, 0], torso: 0, head: 0, main: [0, -17, 5], off: [0, -19, 5], weapon: [0, 24], footM: [0, 0], footO: [0, 0], cape: 0, squash: 1, draw: 0, grip: 0, twist: 0, smear: 0 };
 // How each hold changes the rest pose. This is all that a new weapon type needs for idle and walk.
 const HOLD: Record<Hold, Partial<Pose>> = {
-  one: { main: [0, -14, 7], weapon: [0, 26] },
-  two: { main: [0, -12, 9], weapon: [0, 4] },
-  bow: { off: [2, -15, 8], weapon: [8, 0] },
+  one: { main: [0, -11, 10], weapon: [0, 12] },
+  two: { main: [0, -9, 12], weapon: [0, 4] },
+  bow: { off: [4, -10, 8], weapon: [8, 0] },
 };
 
 const idle: Anim = {
@@ -109,8 +109,14 @@ export function place(hero: Hero, weapon: Weapon, view: View, anim: Anim, t: num
   const shoulder = BUILDS[hero.build].shoulder;
   const bones = solve(p, view, hold, shoulder);
   const wz = WEAPON_Z(view);
-  const items: Placed[] = hero.parts[view].flatMap((part) => part.shapes.map((shape) => ({ shape, bone: bones[part.bone], z: part.z })));
+  // A hand that holds something is a fist on the shaft, not the open hand of the body.
+  const fists = [hold === 'bow' ? 'handO' : 'handM', ...(hold === 'two' && p.grip > 0.6 ? ['handO'] : [])];
+  const items: Placed[] = hero.parts[view].filter((part) => !fists.includes(part.bone)).flatMap((part) => part.shapes.map((shape) => ({ shape, bone: bones[part.bone], z: part.z })));
   for (const shape of weapon.shapes) if (view === 'front' || !shape.faceOnly) items.push({ shape, bone: bones.weapon, z: wz });
+  fists.forEach((hand, i) => {
+    const thumb = (hand === 'handM') === (view === 'front') ? 1 : -1; // on the side of the body
+    for (const shape of fist(hero.build, view === 'front', thumb)) items.push({ shape, bone: i ? bones.gripO : bones.weapon, z: HAND_Z(view) });
+  });
 
   if (hold === 'one') for (const shape of hero.offhand ?? []) items.push({ shape, bone: bones.handO, z: OFFHAND_Z(view) });
 

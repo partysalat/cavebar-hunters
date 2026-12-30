@@ -62,6 +62,17 @@ const hand: Shape[] = [
   line([[4, -4], [4, -7.6]]),
   line([[-6, -2.6], [0, -2], [5.5, -3]], 0.5, 1),
 ];
+// A closed hand on a grip. It turns with the weapon: +y runs along the shaft, and the fingers lie across it.
+const palm = sh('skin', [[-6.6, 6.2], [-8.6, 1], [-7.4, -5.6], [0, -7.6], [6.6, -6], [8, 0], [6.4, 6], [0, 7.4]], { bevel: 6 });
+const fingers: Shape[] = [
+  palm,
+  ...[3.4, 0, -3.4].map((y) => line([[-7.6, y + 0.6], [0, y - 0.3], [4.6, y]], 0.6)),
+  line([[4.6, 4.6], [5.2, 0], [4.2, -5]], 0.5, 1), // finger tips
+  sh('skin', [[7, -1.6], [4.6, 3.6], [-0.6, 6]], { r: [3, 2.3], bevel: 3 }), // thumb
+];
+const knuckles: Shape[] = [palm, ...[3.4, 0, -3.4].map((y) => line([[-8, y + 0.4], [-3, y]], 0.6)), line([[-2.4, 5], [-1.4, 0], [-2.4, -5]], 0.5, 1)];
+// `side`: 1 = thumb at +x, -1 = thumb at -x. `inside`: the fingers are on the side of the viewer.
+export const fist = (build: BuildKey, inside: boolean, side: number): Shape[] => (inside ? fingers : knuckles).map((s) => scale(s, BUILDS[build].limb * side, BUILDS[build].limb));
 const thigh: Shape[] = [
   sh('skin', [[-8, 4], [-10, -4], [-7.5, -15], [7.5, -15], [10, -4], [8, 4]], { bevel: 8 }),
   cut([[2, -5], [3.5, -9], [2, -13]], 0.5, 1),
@@ -109,10 +120,11 @@ const necklace: Shape[] = [
 
 // Draw order per view. Same skeleton, other layers in front.
 const Z: Record<View, Record<string, number>> = {
-  front: { cape: 0, hairBack: 1, quiver: 2, offhand: 3, legs: 4, torso: 6, skirt: 7, necklace: 8, upperO: 8.5, upperM: 8.6, mantle: 9, head: 10, foreO: 12.3, weapon: 12.5, foreM: 12.6, hand: 13 },
-  back: { weapon: 0, offhand: 0.5, foreO: 1, foreM: 1.1, hand: 1.2, upperO: 2, upperM: 2.1, legs: 4, torso: 5, skirt: 6, necklace: 6, cape: 7, quiver: 8, mantle: 9, head: 10, hairBack: 11 },
+  front: { cape: 0, hairBack: 1, quiver: 2, offhand: 3, legs: 4, torso: 6, skirt: 7, necklace: 8, upperO: 8.5, upperM: 8.6, mantle: 9, head: 10, foreO: 12.3, foreM: 12.4, weapon: 12.8, hand: 13 },
+  back: { offhand: 0.5, foreO: 1, foreM: 1.1, weapon: 1.15, hand: 1.2, upperO: 2, upperM: 2.1, legs: 4, torso: 5, skirt: 6, necklace: 6, cape: 7, quiver: 8, mantle: 9, head: 10, hairBack: 11 },
 };
 export const WEAPON_Z = (v: View) => Z[v].weapon;
+export const HAND_Z = (v: View) => Z[v].hand;
 export const OFFHAND_Z = (v: View) => Z[v].offhand;
 
 function body(view: View): Part[] {
@@ -526,9 +538,9 @@ export const WEAPONS: Weapon[] = [
     hold: 'one',
     tip: [12, 40],
     shapes: [
-      sh('bone', [[-2.4, -8], [-3, 4], [-6, 16], [-9.5, 28], [-7, 38], [0, 41], [7, 38], [9.5, 28], [6, 16], [3, 4], [2.4, -8]], { bevel: 8, tex: 'grain' }),
-      sh('bone', ell(-2.5, -9, 3.2, 2.8)),
-      sh('bone', ell(2.5, -9, 3.2, 2.8)),
+      sh('bone', [[-2.4, -13], [-2.6, 6], [-5.4, 17], [-9.5, 28], [-7, 38], [0, 41], [7, 38], [9.5, 28], [5.4, 17], [2.6, 6], [2.4, -13]], { bevel: 8, tex: 'grain' }),
+      sh('bone', ell(-2.5, -14, 3.4, 3)),
+      sh('bone', ell(2.5, -14, 3.4, 3)),
       ...([[-8, 33, 4.2], [7, 36, 4], [0, 31, 3.8], [8, 25, 3.6], [-6, 22, 3.2], [0, 40, 4]] as [number, number, number][]).map(([x, y, r]) => sh('bone', ell(x, y, r, r), { bevel: r })),
     ],
   },
@@ -539,10 +551,10 @@ export const WEAPONS: Weapon[] = [
     tip: [14, 36],
     shapes: [
       sh('stone', [[-8, 30], [-6, 22], [2, 23], [13, 15], [18, 24], [17, 33], [12, 38], [2, 31]], { bevel: 6, tex: 'grain' }),
-      sh('wood', [[0, -10], [0, 34]], { r: 2.3, tex: 'grain' }),
+      sh('wood', [[0, -14], [0, 34]], { r: 2.3, tex: 'grain' }),
       sh('leather', [[-3, 24], [3, 28]], { r: 1.3 }),
       sh('leather', [[-3, 28.5], [3, 24.5]], { r: 1.3 }),
-      sh('leather', [[-2, -3], [2, -3]], { r: 2 }),
+      sh('leather', [[-2, -10], [2, -10]], { r: 2 }),
     ],
   },
   {
@@ -551,11 +563,11 @@ export const WEAPONS: Weapon[] = [
     hold: 'one',
     tip: [14, 38],
     shapes: [
-      sh('wood', [[0, -11], [0, 38]], { r: 2.5, tex: 'grain' }),
+      sh('wood', [[0, -14], [0, 38]], { r: 2.5, tex: 'grain' }),
       sh('stone', [[-13, 21], [-14, 30], [-11, 36], [11, 37], [14, 31], [13, 21], [7, 19], [-7, 19]], { bevel: 7, tex: 'grain' }),
       sh('leather', [[-5, 19], [5, 36]], { r: 1.4 }),
       sh('leather', [[5, 19], [-5, 36]], { r: 1.4 }),
-      sh('leather', [[-2, -3], [2, -3]], { r: 2 }),
+      sh('leather', [[-2, -10], [2, -10]], { r: 2 }),
     ],
   },
 ];

@@ -61,6 +61,7 @@ export const at = (b: Bone, p: V): V => {
 // ---------- Skeleton: one for all Heroes ----------
 
 export const SKELETON = { hipY: 30, neck: 33, shoulder: [25, 25] as V, legX: 10, upper: 15, fore: 14, thigh: 13, shin: 12.2 };
+export const PALM = 4.5; // from the wrist to the middle of a closed hand
 const REACH = (SKELETON.upper + SKELETON.fore) / 23; // poses are written for an arm of 23 units
 
 // Two-bone IK. Limbs point along local -y. `bend` picks the elbow side.
@@ -106,16 +107,25 @@ export function solve(p: Pose, view: View, hold: 'one' | 'two' | 'bow', shoulder
   const shO = at(b.torso, [-side * shoulderX, S.shoulder[1] * p.squash]);
 
   const mainTo: V = [shM[0] + p.main[0] + side * p.main[2], shM[1] + p.main[1]];
-  const [um, fm, hm] = limb(shM, mainTo, S.upper, S.fore, side);
+  // The elbow of an arm with a weapon hangs low, so the forearm points away from the body and the shaft crosses it.
+  const low = hold !== 'bow' && (mainTo[0] - shM[0]) * side > 0;
+  const [um, fm, hm] = limb(shM, mainTo, S.upper, S.fore, low ? -side : side);
+  const grip = (h: V, fore: Bone): V => at({ x: h[0], y: h[1], rot: fore.rot }, [0, -PALM]);
   const angle = rad(p.weapon[0] + side * p.weapon[1]);
   let offTo: V = [shO[0] + p.off[0] - side * p.off[2], shO[1] + p.off[1]];
   if (hold === 'two' && p.grip > 0) {
-    const g = at({ x: hm[0], y: hm[1], rot: angle }, [0, -11]);
-    offTo = [offTo[0] + (g[0] - offTo[0]) * p.grip, offTo[1] + (g[1] - offTo[1]) * p.grip];
+    const m = grip(hm, fm);
+    const g = at({ x: m[0], y: m[1], rot: angle }, [0, -14]);
+    const l = Math.hypot(g[0] - shO[0], g[1] - shO[1]) || 1;
+    const k = 1 - PALM / l; // the palm is on the shaft, so the wrist stays short of it
+    const w: V = [shO[0] + (g[0] - shO[0]) * k, shO[1] + (g[1] - shO[1]) * k];
+    offTo = [offTo[0] + (w[0] - offTo[0]) * p.grip, offTo[1] + (w[1] - offTo[1]) * p.grip];
   }
   const [uo, fo, ho] = limb(shO, offTo, S.upper, S.fore, -side);
   Object.assign(b, { upperM: um, foreM: fm, handM: { x: hm[0], y: hm[1], rot: fm.rot }, upperO: uo, foreO: fo, handO: { x: ho[0], y: ho[1], rot: fo.rot } });
-  const w = hold === 'bow' ? ho : hm;
+  const w = hold === 'bow' ? grip(ho, fo) : grip(hm, fm);
+  const o = grip(ho, fo);
+  b.gripO = { x: o[0], y: o[1], rot: angle };
   b.weapon = { x: w[0], y: w[1], rot: angle };
 
   for (const [k, s, f] of [['M', side, p.footM], ['O', -side, p.footO]] as [string, number, V][]) {
@@ -130,13 +140,13 @@ export function solve(p: Pose, view: View, hold: 'one' | 'two' | 'bow', shoulder
 
 // ---------- Shape outlines ----------
 
-const hash = (a: number, b: number) => {
+export const hash = (a: number, b: number) => {
   const s = Math.sin(a * 127.1 + b * 311.7) * 43758.5453;
   return s - Math.floor(s);
 };
 
 const outlines = new WeakMap<Shape, V[]>();
-function outline(s: Shape): V[] {
+export function outline(s: Shape): V[] {
   const hit = outlines.get(s);
   if (hit) return hit;
   let o = s.pts;
@@ -191,9 +201,9 @@ export interface Frame {
 // All four values are whole pixels at 64, 96 and 128 px, so the sprite can sit exactly on the screen pixels.
 export const HERO_FRAME: Frame = { x0: 87.5, y0: 12.5, w: 225, h: 162.5 };
 
-const LIGHT = [-0.48, 0.62, 0.62];
+export const LIGHT = [-0.48, 0.62, 0.62];
 const rgb = new Map<string, [number, number, number]>();
-const toRgb = (hex: string) => {
+export const toRgb = (hex: string) => {
   let c = rgb.get(hex);
   if (!c) rgb.set(hex, (c = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16)) as [number, number, number]));
   return c;
@@ -212,7 +222,8 @@ export function raster(items: Placed[], ramps: Record<string, Ramp>, res: number
   const h = Math.round(fr.h * k);
   const color = new Uint8ClampedArray(w * h * 4);
   const height = new Float32Array(w * h);
-  const sorted = items.map((it, i) => ({ ...it, i })).sort((a, b) => a.z - b.z || a.i - b.i);
+  const sorted = items.map((it, i) => ({ ...it, i })).sort((a, b) => b.z - a.z || b.i - a.i);
+  // Front to back: a pixel that is already drawn is hidden for all later shapes.
   for (const { shape: s, bone, z } of sorted) {
     const o = outline(s);
     const ramp = ramps[s.mat];
@@ -250,6 +261,7 @@ export function raster(items: Placed[], ramps: Record<string, Ramp>, res: number
     const strands = Math.max(9, Math.hypot(o.reduce((q, v) => q + v[0], 0) / n - pv0[0], o.reduce((q, v) => q + v[1], 0) / n - pv0[1]) / 2.4);
     for (let py = py0; py <= py1; py++)
       for (let px = px0; px <= px1; px++) {
+        if (height[py * w + px] > 0) continue;
         const wx = (px + 0.5) / k - fr.x0 - bone.x;
         const wy = fr.h - (py + 0.5) / k - fr.y0 - bone.y;
         const x = wx * c - wy * sn;
@@ -260,6 +272,14 @@ export function raster(items: Placed[], ramps: Record<string, Ramp>, res: number
         let ey = 0;
         let inside = false;
         let len = 0;
+        if (!stroke) {
+          for (let e5 = 0; e5 < ne * 5; e5 += 5) {
+            const ly = y - E[e5 + 1];
+            const dy = E[e5 + 3];
+            if (ly < 0 !== ly < dy && x - E[e5] < (E[e5 + 2] * ly) / dy) inside = !inside;
+          }
+          if (!inside) continue;
+        }
         for (let i = 0; i < ne; i++) {
           const e5 = i * 5;
           const lx = x - E[e5];
@@ -277,7 +297,6 @@ export function raster(items: Placed[], ramps: Record<string, Ramp>, res: number
             ey = qy;
             len = (i + t) / Math.max(1, n - 1);
           }
-          if (!stroke && ly < 0 !== ly < dy && lx < (dx * ly) / dy) inside = !inside;
         }
         const dist = Math.sqrt(best);
         let d: number;

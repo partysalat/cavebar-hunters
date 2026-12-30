@@ -1,0 +1,58 @@
+<!doctype html>
+<!-- PROTOTYPE - throwaway. Dino skeleton test (Linear JK-21). -->
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <link rel="icon" href="data:," />
+    <title>PROTOTYPE - Dino skeletons</title>
+    <style>
+      html, body { margin: 0; height: 100%; overflow: hidden; background: #050407; font: 13px/1.4 ui-monospace, Menlo, monospace; color: #e8e2d4; }
+      canvas { display: block; width: 100vw !important; height: 100vh !important; }
+      #hud { position: fixed; top: 8px; left: 8px; padding: 8px 12px; background: rgba(0, 0, 0, 0.6); border-radius: 6px; white-space: pre; pointer-events: none; }
+      #panel { position: fixed; top: 8px; right: 8px; padding: 8px 12px; background: rgba(0, 0, 0, 0.6); border-radius: 6px; display: grid; grid-template-columns: auto auto; gap: 6px 10px; align-items: center; }
+      #panel button { font: inherit; color: inherit; background: rgba(255, 220, 160, 0.12); border: 0; border-radius: 4px; padding: 4px 9px; cursor: pointer; margin-right: 4px; }
+      #panel button.on { background: #d89a3c; color: #1a1008; }
+      #dodge { position: fixed; bottom: 76px; left: 50%; transform: translateX(-50%); font-size: 20px; font-weight: bold; text-shadow: 0 2px 4px #000; }
+      #pill { position: fixed; bottom: 18px; left: 50%; transform: translateX(-50%); display: flex; align-items: center; gap: 10px; padding: 6px 8px; background: rgba(20, 16, 12, 0.88); border: 1px solid rgba(255, 220, 160, 0.3); border-radius: 999px; user-select: none; }
+      #pill button { width: 30px; height: 30px; border: 0; border-radius: 50%; background: rgba(255, 220, 160, 0.12); color: inherit; font: inherit; font-size: 16px; cursor: pointer; }
+      #label { min-width: 340px; text-align: center; }
+      #error { position: fixed; inset: 0; display: none; place-items: center; padding: 40px; color: #ff9b7a; white-space: pre-wrap; }
+      canvas { touch-action: none; }
+      #note { position: fixed; top: 8px; left: 50%; transform: translateX(-50%); font-size: 11px; opacity: 0.75; text-align: center; pointer-events: none; }
+      #touch { display: none; position: fixed; bottom: 72px; left: 8px; right: 8px; justify-content: center; flex-wrap: wrap; gap: 6px; }
+      #touch button { font: inherit; color: inherit; background: rgba(20, 16, 12, 0.88); border: 1px solid rgba(255, 220, 160, 0.3); border-radius: 8px; padding: 11px 12px; }
+      @media (max-width: 1100px), (pointer: coarse) {
+        #hud { display: none; }
+        #touch { display: flex; }
+        #dodge { bottom: 180px; }
+        #label { min-width: 0; width: 220px; font-size: 12px; }
+        #panel { display: none; left: 8px; right: 8px; top: 30px; font-size: 12px; background: rgba(0, 0, 0, 0.85); }
+        #panel.open { display: grid; }
+        #panel button { padding: 7px 8px; margin: 2px; }
+      }
+    </style>
+  </head>
+  <body>
+    <div id="hud"></div>
+    <div id="panel"></div>
+    <div id="note"></div>
+    <div id="dodge"></div>
+    <div id="touch">
+      <button data-key="Tab">Next</button>
+      <button data-key="KeyR">Turn</button>
+      <button data-key="KeyF">Attack</button>
+      <button data-key="Space">Dodge</button>
+      <button data-key="KeyX">Weapon</button>
+      <button data-key="KeyC">Scene</button>
+      <button data-key="menu">Menu</button>
+    </div>
+    <div id="pill">
+      <button id="prev" title="Previous variant (Q)">&larr;</button>
+      <span id="label"></span>
+      <button id="next" title="Next variant (E)">&rarr;</button>
+    </div>
+    <div id="error"></div>
+    <script type="module" src="/src/dinosmain.ts"></script>
+  </body>
+</html>
