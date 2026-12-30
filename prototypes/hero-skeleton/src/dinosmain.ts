@@ -9,7 +9,7 @@ import { dof } from 'three/addons/tsl/display/DepthOfFieldNode.js';
 import { bloom } from 'three/addons/tsl/display/BloomNode.js';
 import { floorTexture, rockTexture, fbm, type EnvTexture } from './env.ts';
 import { heroes, WEAPONS } from './heroes.ts';
-import { animFor } from './anims.ts';
+import { animFor, faceAt } from './anims.ts';
 import { HERO_FRAME, type Frame } from './rig.ts';
 import { draw } from './sprite.ts';
 import { pixelTexture } from './tex.ts';
@@ -17,8 +17,9 @@ import { dinos, type Dino, type Look } from './dinos.ts';
 import { heroes3d, WEAPONS3 } from './heroes3d.ts';
 import { anim3, pose3, steps, type DinoAnim } from './dinoanims.ts';
 import { drawTurned, drawWithFace, FRAME8, faceStats, type Face } from './heroes8.ts';
-import { blinks, EXPR, EXPRS, LINES, said, speech, STYLES, type Expr, type Style, type Talk } from './faces.ts';
+import { blinks, EXPR, EXPRS, LINES, said, speech, STYLES, type Expr, type FaceState, type Style, type Talk as MouthMode } from './faces.ts';
 import { guests, NONE } from './guests.ts';
+import { FORMS, MOMENTS, SHOUTS, Talk, type Anchor, type Form, type Moment, type Options, type Portrait } from './talk.ts';
 import type { Job } from './dinoworker.ts';
 
 // ---------- State (all of it is in the URL) ----------
@@ -29,11 +30,19 @@ const url = new URL(location.href);
 const q = (k: string, d: string) => url.searchParams.get(k) ?? d;
 const state = {
   variant: q('variant', 'A') as VariantKey,
-  cast: q('cast', 'all') as 'all' | 'flat' | 'heroes' | 'guests' | 'faces' | 'sheet', // faces, sheet: JK-22
+  cast: q('cast', 'all') as 'all' | 'flat' | 'heroes' | 'guests' | 'faces' | 'sheet' | 'speech', // faces, sheet: JK-22. speech: JK-23
   style: q('style', 'C') as Style,
   expr: q('expr', 'calm') as Expr,
-  talk: q('talk', 'off') as Talk,
+  talk: q('talk', 'off') as MouthMode,
   blink: q('blink', 'on') as 'on' | 'off',
+  form: q('form', 'A') as Form, // JK-23, from here to `size`
+  moment: q('moment', 'talk') as Moment,
+  letters: q('letters', 'one') as Options['letters'],
+  names: q('names', 'on') as Options['names'],
+  cam: q('cam', 'closer') as 'stay' | 'closer',
+  shout: q('shout', 'own') as Options['shout'],
+  font: q('font', 'pixel') as Options['font'],
+  size: q('size', '3'),
   face: q('face', 'cheat') as Face, // how the head looks in the exact side view (JK-24)
   views: q('views', '4') as '4' | '2' | '8', // drawn directions in the 2D scene. 8 = flat drawings on 3D joints, not mirrored
   anim: q('anim', 'idle') as DinoAnim,
@@ -48,9 +57,14 @@ if (!(state.variant in VARIANTS)) state.variant = 'A';
 if (!['wrap', 'cheat', 'side'].includes(state.face)) state.face = 'cheat';
 if (!(state.style in STYLES)) state.style = 'C';
 if (!(state.expr in EXPR)) state.expr = 'calm';
+if (!(state.form in FORMS)) state.form = 'A';
+if (!(state.moment in MOMENTS)) state.moment = 'talk';
 const RES = 96;
 const withFaces = () => state.cast === 'faces' || state.cast === 'sheet';
-const turned = () => state.cast === 'guests' || withFaces() || (state.cast === 'flat' && state.views === '8');
+const speaking = () => state.cast === 'speech';
+const turned = () => state.cast === 'guests' || withFaces() || speaking() || (state.cast === 'flat' && state.views === '8');
+
+const $ = (id: string) => document.getElementById(id)!;
 
 // ---------- Renderer and scene: style A + camera C of the diorama prototype ----------
 
@@ -206,6 +220,7 @@ interface Actor {
   shown: string;
   size: string;
   expr?: Expr; // fixed expression in the sheet
+  yelled?: boolean; // the shout of this attack is out
 }
 function actor(dino: Dino | null, x: number, z: number, heading: number, old = 0, is2d = false): Actor {
   const frame = !dino && turned() ? FRAME8 : HERO_FRAME; // the first picture of a Dino or 3D Hero brings its own size
@@ -262,6 +277,8 @@ function build(keep = true) {
   actors =
     state.cast === 'sheet'
       ? EXPRS.flatMap((expr, col) => [0, 1, 2, 3].map((row) => ({ ...actor(null, -8.05 + col * 2.3, -4.1 + row * 2.75, 90, row), expr })))
+      : speaking()
+      ? speechCast(nicker, cap)
       : state.cast === 'guests' || state.cast === 'faces'
       ? HEROES.map((_, i) => actor(null, i < 4 ? -4.8 + i * 3.2 : -3.2 + (i - 4) * 3.2, i < 4 ? 3.9 : 0.9, state.cast === 'faces' ? (i % 2 ? 135 : 45) : i % 2 ? 180 : 0, i))
       : state.cast !== 'heroes'
@@ -273,6 +290,91 @@ function build(keep = true) {
   active = Math.min(active, actors.length - 1);
   if (!keep) return;
   old.forEach((o, i) => Object.assign(actors[i], { x: o.x, z: o.z, heading: o.heading, yaw: o.yaw, clock: o.clock }));
+}
+
+// ---------- Speech (JK-23): who stands where, and what happens in an Encounter ----------
+
+const talk = new Talk();
+const options = (): Options => ({ form: state.form, letters: state.letters, names: state.names, shout: state.shout, font: state.font, size: +state.size });
+type Place = [x: number, z: number, heading: number];
+const PLACES: Record<Moment, Record<string, Place>> = {
+  talk: { borr: [-1.3, 1.2, 45], tikk: [1.3, 1.2, 135], ulf: [3.3, -0.3, 135], orm: [-3.4, -0.5, 45] },
+  walk: { borr: [-3, 0.4, 0], tikk: [-4.7, 1.7, 0], ulf: [-1.2, 1.5, 0], orm: [-6.3, 0.6, 0] },
+  shout: { borr: [-1.5, 1.8, 0], tikk: [-1.9, -1.3, 0], ulf: [-5, 0.1, 0], orm: [-4.6, 3, 0] },
+  edge: { borr: [-2, 1.4, 45], tikk: [4.6, -0.5, 90], ulf: [0, 2.4, 135], orm: [0, 0.2, 135] }, // Ulf and Orm: see below
+};
+function speechCast(nicker: Dino, cap: Dino): Actor[] {
+  const half = (11.25 / 2) * (innerWidth / innerHeight); // half of the screen width, in world units
+  const at: Record<string, Place> = { ...PLACES[state.moment] };
+  if (state.moment === 'edge') [at.ulf, at.orm] = [[half - 0.3, 2.4, 135], [half + 1.6, 0.2, 135]]; // cut off, and off screen
+  // The rock on the right hides Tikk in the scene about the screen edge.
+  rocks[0].position.set(...((state.moment === 'edge' ? [4.7, 0.39, 0.9] : [5, 0.39, -3.5]) as [number, number, number]));
+  const cast = HEROES.slice(0, 4).map((h, i) => actor(null, ...at[h.id], i));
+  if (state.moment === 'shout') cast.push(actor(nicker, 1.5, 2, 180, 0, true), actor(cap, 3.4, -1, 180, 0, true));
+  return cast;
+}
+const TURNS = ['borr', 'nicker', 'ulf', 'capskull', 'tikk', 'orm']; // who attacks, again and again
+let turnNo = 0;
+let turnSec = 0;
+let march = 1; // the Party walks to the right (1) or to the left (-1)
+const who = (id: string) => actors.findIndex((a) => (a.dino?.id ?? HEROES[a.old].id) === id);
+function beginSpeech() {
+  talk.start(state.moment);
+  [turnNo, turnSec, march] = [0, -0.8, 1];
+}
+function tickSpeech(dt: number) {
+  talk.layout(options(), pen);
+  talk.tick(dt, options());
+  const i = talk.line ? who(talk.line.who) : -1;
+  if (i >= 0) active = i; // WASD moves the speaker
+  if (state.moment === 'walk') {
+    const xs = actors.map((a) => a.x);
+    if (Math.max(...xs) > 7) march = -1;
+    if (Math.min(...xs) < -7) march = 1;
+  }
+  if (state.moment === 'shout' && (turnSec += dt) > 0) {
+    active = who(TURNS[turnNo]);
+    Object.assign(actors[active], { attacking: true, clock: 0, yelled: false });
+    turnNo = (turnNo + 1) % TURNS.length;
+    turnSec = -2.6;
+  }
+}
+const pads: boolean[] = [];
+function gamepad() {
+  const g = [...navigator.getGamepads()].find(Boolean);
+  const now = g ? [g.buttons[0]?.pressed, g.buttons[1]?.pressed, g.buttons[12]?.pressed || g.axes[1] < -0.6, g.buttons[13]?.pressed || g.axes[1] > 0.6] : [];
+  now.forEach((on, i) => {
+    if (on && !pads[i]) pressSpeech(['Space', 'Escape', 'ArrowUp', 'ArrowDown'][i]);
+    pads[i] = !!on;
+  });
+}
+const pen = ($('talk') as HTMLCanvasElement).getContext('2d')!;
+const portraits = new Map<string, Portrait>();
+function portrait(id: string, side: 'left' | 'right'): Portrait {
+  const l = talk.line?.who === id ? talk.line : undefined;
+  const look: FaceState = { style: state.style, expr: l?.expr ?? (talk.shout ? 'shout' : 'calm'), mouth: talk.mouth(), blink: blinks(performance.now() / 1000, who(id)) };
+  const key = [id, side, look.expr, look.mouth, look.blink].join('|');
+  let p = portraits.get(key);
+  if (!p) {
+    // The same drawing as the sprite with twice as many pixels, cut around the head.
+    const pic = drawWithFace(HEROES[who(id)], NONE, side === 'left' ? 45 : 135, 'idle', 0, RES * 2, look, '')!;
+    const u = (RES * 2) / 100;
+    const [w, h] = [104, 112];
+    p = { img: toImage(pic.key, pic.color, pic.w, pic.h), x: Math.round((FRAME8.x0 + (side === 'left' ? 3 : -3)) * u - w / 2), y: pic.h - Math.round((FRAME8.y0 + 109) * u), w, h };
+    portraits.set(key, p);
+  }
+  return p;
+}
+function drawSpeech(perUnit: number) {
+  const c = pen.canvas;
+  if (c.width !== surface.width || c.height !== surface.height) [c.width, c.height] = [surface.width, surface.height];
+  const place = (id: string): Anchor => {
+    const a = actors[who(id)];
+    const [x, feet] = toScreen(a.mesh.position.x, a.mesh.position.y, a.mesh.position.z);
+    return { x, feet: feet + perUnit * 0.08, top: feet - perUnit * 2.12, name: HEROES[a.old].name.split(' ')[0] };
+  };
+  talk.layout(options(), pen);
+  talk.draw(pen, options(), actors.filter((a) => !a.dino).map((a) => HEROES[a.old].id), place, portrait);
 }
 
 // How far the nearest foot is drawn below the ground point of the Dino, in units.
@@ -333,13 +435,20 @@ function showDino(a: Actor, name: DinoAnim, t: number): 1 | -1 {
 
 // ---------- UI ----------
 
-const $ = (id: string) => document.getElementById(id)!;
 const allRows: [string, keyof typeof state, [string, string][]][] = [
-  ['Scene (C)', 'cast', [['faces', 'Faces'], ['sheet', 'All expressions'], ['all', 'All 3D'], ['flat', 'All 2D'], ['heroes', 'Heroes 2D + 3D'], ['guests', 'Heroes + Guests']]],
+  ['Scene (C)', 'cast', [['speech', 'Speech'], ['faces', 'Faces'], ['sheet', 'All expressions'], ['all', 'All 3D'], ['flat', 'All 2D'], ['heroes', 'Heroes 2D + 3D'], ['guests', 'Heroes + Guests']]],
   ['Face style (Q / E)', 'style', Object.entries(STYLES).map(([k, v]) => [k, `${k}: ${v}`])],
   ['Expression (N)', 'expr', EXPRS.map((k) => [k, EXPR[k].name])],
   ['Speech (M)', 'talk', [['off', 'Off'], ['loop', 'Open and close'], ['shapes', 'Mouth shapes']]],
   ['Blinking (B)', 'blink', [['on', 'On'], ['off', 'Off']]],
+  ['Form (Q / E)', 'form', Object.entries(FORMS).map(([k, v]) => [k, `${k}: ${v}`])],
+  ['Situation (1 2 3 4)', 'moment', Object.entries(MOMENTS) as [string, string][]],
+  ['Shout (X)', 'shout', [['own', 'Own spiky bubble'], ['same', 'Same form as dialogue']]],
+  ['Camera (Z)', 'cam', [['stay', 'Stays'], ['closer', 'Moves closer']]],
+  ['Letters (L)', 'letters', [['one', 'One by one'], ['all', 'All at once']]],
+  ['Name in the bubble (N)', 'names', [['on', 'On'], ['off', 'Off']]],
+  ['Font (P)', 'font', [['pixel', 'Pixel'], ['plain', 'Plain']]],
+  ['Text size (G)', 'size', [['2', 'Small'], ['3', 'Medium'], ['4', 'Large']]],
   ['Side view head (Q / E)', 'face', [['wrap', 'Before'], ['cheat', 'Turned to camera (chosen)'], ['side', 'Own drawing']]],
   ['Animation', 'anim', [['idle', 'Idle (1)'], ['walk', 'Walk (2)'], ['attack', 'Big attack (3)']]],
   ['Attack warning', 'warn', [['pose', 'Pose only'], ['flash', '+ Flash'], ['zone', '+ Ground area'], ['both', '+ Both']]],
@@ -350,13 +459,16 @@ const allRows: [string, keyof typeof state, [string, string][]][] = [
   ['Camera', 'zoom', [['game', 'Game'], ['close', 'Close-up (Z)']]],
 ];
 const FACE_ROWS = ['style', 'expr', 'talk', 'blink'];
-const rowsNow = () => allRows.filter(([, k]) => (state.cast === 'sheet' ? ['cast', 'style', 'talk'].includes(k) : state.cast === 'faces' ? ['cast', 'anim', 'turn', 'zoom', ...FACE_ROWS].includes(k) : !FACE_ROWS.includes(k)));
+const SPEECH_ROWS = ['form', 'moment', 'shout', 'cam', 'letters', 'names', 'font', 'size'];
+const rowsNow = () => allRows.filter(([, k]) => (state.cast === 'sheet' ? ['cast', 'style', 'talk'].includes(k) : state.cast === 'faces' ? ['cast', 'anim', 'turn', 'zoom', ...FACE_ROWS].includes(k) : speaking() ? ['cast', ...SPEECH_ROWS].includes(k) : ![...FACE_ROWS, ...SPEECH_ROWS].includes(k)));
 function set(k: string, v: string) {
   const from = state.cast;
   (state as any)[k] = v;
   if (k === 'look' || k === 'boss' || k === 'views') build();
   if (k === 'cast' && v !== from) build([v, from].every((x) => x === 'all' || x === 'flat')); // 2D and 3D swap in place
   if (k === 'anim') for (const a of actors) a.clock = 0;
+  if (k === 'moment') build(false);
+  if (speaking() && (k === 'cast' || k === 'moment')) beginSpeech();
   refresh();
 }
 function refresh() {
@@ -381,13 +493,15 @@ function refresh() {
   } catch {}
   $('names').style.display = state.cast === 'sheet' ? '' : 'none';
   for (const m of rocks) m.visible = state.cast !== 'sheet';
-  $('label').textContent = withFaces() ? `${state.style} (${STYLES[state.style]})` : state.cast === 'guests' ? FACES[state.face] : state.cast === 'flat' ? VIEWS[state.views] : `${state.variant} (${VARIANTS[state.variant]})`;
+  document.body.classList.toggle('speech', speaking());
+  $('talk').style.display = speaking() ? '' : 'none';
+  $('label').textContent = speaking() ? `${state.form} (${FORMS[state.form]})` : withFaces() ? `${state.style} (${STYLES[state.style]})` : state.cast === 'guests' ? FACES[state.face] : state.cast === 'flat' ? VIEWS[state.views] : `${state.variant} (${VARIANTS[state.variant]})`;
 }
 const VIEWS = { '4': '2D: 4 directions, mirrored', '8': '2D + 3D: 8 directions, no mirror', '2': '2D: 2 directions, front only' };
 const FACES: Record<Face, string> = { wrap: 'Side view: before', cheat: 'Side view: head turned to the camera', side: 'Side view: own drawing' };
 const FACE_KEYS: Face[] = ['wrap', 'cheat', 'side'];
 const turnTo = <T,>(list: T[], now: T, d = 1): T => list[(list.indexOf(now) + d + list.length) % list.length];
-const cycle = (d: number) => withFaces() ? set('style', turnTo(Object.keys(STYLES) as Style[], state.style, d)) : state.cast === 'guests' ? set('face', FACE_KEYS[(FACE_KEYS.indexOf(state.face) + d + 3) % 3]) : state.cast === 'flat' ? set('views', '482'[('482'.indexOf(state.views) + d + 3) % 3]) : set('variant', 'ABC'[('ABC'.indexOf(state.variant) + d + 3) % 3]);
+const cycle = (d: number) => speaking() ? set('form', turnTo(Object.keys(FORMS) as Form[], state.form, d)) : withFaces() ? set('style', turnTo(Object.keys(STYLES) as Style[], state.style, d)) : state.cast === 'guests' ? set('face', FACE_KEYS[(FACE_KEYS.indexOf(state.face) + d + 3) % 3]) : state.cast === 'flat' ? set('views', '482'[('482'.indexOf(state.views) + d + 3) % 3]) : set('variant', 'ABC'[('ABC'.indexOf(state.variant) + d + 3) % 3]);
 $('prev').onclick = () => cycle(-1);
 $('next').onclick = () => cycle(1);
 
@@ -414,7 +528,22 @@ function dodge() {
 }
 
 const keys = new Set<string>();
+function pressSpeech(code: string) {
+  if (code === 'Space' || code === 'Enter') talk.next(options());
+  if (code === 'Escape') talk.skip();
+  if (code === 'ArrowUp') talk.choose(-1, options());
+  if (code === 'ArrowDown') talk.choose(1, options());
+  if (/^Digit[1-4]$/.test(code)) set('moment', Object.keys(MOMENTS)[+code[5] - 1]);
+  if (code === 'KeyX') set('shout', state.shout === 'own' ? 'same' : 'own');
+  if (code === 'KeyZ') set('cam', state.cam === 'stay' ? 'closer' : 'stay');
+  if (code === 'KeyL') set('letters', state.letters === 'one' ? 'all' : 'one');
+  if (code === 'KeyN') set('names', state.names === 'on' ? 'off' : 'on');
+  if (code === 'KeyP') set('font', state.font === 'pixel' ? 'plain' : 'pixel');
+  if (code === 'KeyG') set('size', turnTo(['2', '3', '4'], state.size));
+  if (code === 'KeyH') document.body.classList.toggle('clean');
+}
 function press(code: string, shift = false) {
+  if (speaking() && !['KeyQ', 'KeyE', 'KeyC'].includes(code)) return pressSpeech(code);
   if (code === 'KeyQ') cycle(-1);
   if (code === 'KeyE') cycle(1);
   if (code === 'Digit1') set('anim', 'idle');
@@ -423,9 +552,9 @@ function press(code: string, shift = false) {
   if (code === 'KeyV') set('cones', state.cones === 'on' ? 'off' : 'on');
   if (code === 'KeyT') set('turn', state.turn === 'on' ? 'off' : 'on');
   if (code === 'KeyZ') set('zoom', state.zoom === 'game' ? 'close' : 'game');
-  if (code === 'KeyC') set('cast', { all: 'flat', flat: 'heroes', heroes: 'guests', guests: 'faces', faces: 'sheet', sheet: 'all' }[state.cast]);
+  if (code === 'KeyC') set('cast', { all: 'flat', flat: 'heroes', heroes: 'guests', guests: 'faces', faces: 'sheet', sheet: 'speech', speech: 'all' }[state.cast]);
   if (code === 'KeyN' && state.cast === 'faces') set('expr', turnTo(EXPRS, state.expr, shift ? -1 : 1));
-  if (code === 'KeyM' && withFaces()) set('talk', turnTo<Talk>(['off', 'loop', 'shapes'], state.talk));
+  if (code === 'KeyM' && withFaces()) set('talk', turnTo<MouthMode>(['off', 'loop', 'shapes'], state.talk));
   if (code === 'KeyB' && withFaces()) set('blink', state.blink === 'on' ? 'off' : 'on');
   if (code === 'KeyX') {
     const id = actors[active].dino?.id ?? HEROES[actors[active].old].id;
@@ -447,14 +576,21 @@ function press(code: string, shift = false) {
 }
 addEventListener('keydown', (e) => {
   keys.add(e.code);
-  if (e.code === 'Space' || e.code === 'Tab') e.preventDefault();
+  if (['Space', 'Tab', 'ArrowUp', 'ArrowDown'].includes(e.code)) e.preventDefault();
   if (!e.repeat) press(e.code, e.shiftKey);
 });
 // Touch: buttons for the keys, and hold a finger on the scene to walk in that direction.
 for (const b of document.querySelectorAll<HTMLButtonElement>('#touch button')) b.onclick = () => (b.dataset.key === 'menu' ? $('panel').classList.toggle('open') : press(b.dataset.key!));
+// In the speech scene, a click or a tap selects an answer, or goes on.
+const screenPoint = (e: MouseEvent): [number, number] => [(e.clientX / innerWidth) * surface.width, (e.clientY / innerHeight) * surface.height];
+addEventListener('pointermove', (e) => speaking() && talk.point(...screenPoint(e)));
+addEventListener('click', (e) => {
+  if (!speaking() || !(e.target instanceof HTMLCanvasElement)) return;
+  if (talk.point(...screenPoint(e)) || !talk.answering(options())) talk.next(options());
+});
 let finger: [number, number] = [0, 0];
 const steer = (e: PointerEvent) => {
-  if (e.pointerType === 'mouse' || !(e.target instanceof HTMLCanvasElement)) return;
+  if (e.pointerType === 'mouse' || speaking() || !(e.target instanceof HTMLCanvasElement)) return;
   const [x, y] = [e.clientX - innerWidth / 2, e.clientY - innerHeight / 2];
   finger = Math.hypot(x, y) > 30 ? [x, y] : [0, 0];
 };
@@ -490,27 +626,36 @@ function fitToPixels(mesh: THREE.Mesh, dir: number, dist: number, px: number, pu
 const timer = new THREE.Timer();
 const target = new THREE.Vector3(0, 0.8, 0.4);
 let fps = 60;
+let viewNow = 0; // JK-23: the camera moves closer in steps of whole sprite pixels, with a short transition
 let backend = '';
 function frame() {
   timer.update();
   const dt = THREE.MathUtils.clamp(timer.getDelta(), 0, 0.1);
   if (dt) fps += (1 / dt - fps) * 0.05;
   const on = (...c: string[]) => (c.some((k) => keys.has(k)) ? 1 : 0);
-  const dx = on('KeyD', 'ArrowRight') - on('KeyA', 'ArrowLeft') || finger[0];
-  const dz = on('KeyS', 'ArrowDown') - on('KeyW', 'ArrowUp') || finger[1];
+  const arrow = (code: string) => (speaking() ? '' : code); // the arrows select an answer
+  const dx = on('KeyD', arrow('ArrowRight')) - on('KeyA', arrow('ArrowLeft')) || finger[0];
+  const dz = on('KeyS', arrow('ArrowDown')) - on('KeyW', arrow('ArrowUp')) || finger[1];
+  if (speaking()) {
+    gamepad();
+    tickSpeech(dt);
+  }
   const dirs: number[] = [];
 
   actors.forEach((a, i) => {
-    const moving = i === active && (dx !== 0 || dz !== 0);
+    const marching = speaking() && state.moment === 'walk';
+    const moving = marching || (i === active && (dx !== 0 || dz !== 0));
     if (moving !== a.moving) a.clock = 0;
     a.moving = moving;
     if (moving) {
       a.attacking = false;
-      const l = Math.hypot(dx, dz);
-      const speed = a.dino ? 1.1 + a.dino.scale * 0.5 : 2.4;
-      a.x = THREE.MathUtils.clamp(a.x + (dx / l) * speed * dt, -8, 8);
-      a.z = THREE.MathUtils.clamp(a.z + (dz / l) * speed * dt, -4, 5);
-      const goal = norm((Math.atan2(dz, dx) * 180) / Math.PI);
+      const [gx, gz] = marching ? [march, 0] : [dx, dz];
+      const l = Math.hypot(gx, gz);
+      const speed = a.dino ? 1.1 + a.dino.scale * 0.5 : marching ? 1.6 : 2.4;
+      const far = speaking() ? 14 : 8;
+      a.x = THREE.MathUtils.clamp(a.x + (gx / l) * speed * dt, -far, far);
+      a.z = THREE.MathUtils.clamp(a.z + (gz / l) * speed * dt, speaking() ? -7 : -4, 5);
+      const goal = norm((Math.atan2(gz, gx) * 180) / Math.PI);
       a.heading = norm(a.heading + THREE.MathUtils.clamp(diff(goal, a.heading), -400 * dt, 400 * dt));
     } else if (state.turn === 'on' && (a.dino || turned())) a.heading = norm(a.heading + 40 * dt);
     a.yaw = drawnYaw(a);
@@ -526,7 +671,15 @@ function frame() {
       if (a.attacking && a.clock >= dur) a.attacking = false;
       const sec = a.clock % (name === 'attack' ? dur + 0.8 : dur);
       const [n2, s2] = sec < dur ? ([name, sec] as const) : (['idle', 0] as const);
-      if (withFaces()) {
+      if (speaking()) {
+        const line = talk.line?.who === h.id ? talk.line : undefined;
+        const pic = drawWithFace(h, w, a.yaw, n2, s2, RES, { style: state.style, expr: line?.expr ?? 'calm', mouth: line && talk.mouth(), blink: blinks(performance.now() / 1000, a.old) }, a.shown);
+        if (pic) show(a, pic as Sprite);
+        if (a.attacking && !a.yelled && faceAt(animFor('attack', w.hold), s2 / dur) === 'shout') {
+          a.yelled = true;
+          talk.shout = { who: h.id, text: SHOUTS[h.id], sec: 0 };
+        }
+      } else if (withFaces()) {
         // The selected character speaks. In the sheet, all of them do. Walking, speech and blinking run on their own clocks.
         const now = performance.now() / 1000;
         const mouth = state.cast === 'sheet' || i === active ? speech(state.talk, LINES[h.id], now) : undefined;
@@ -559,7 +712,7 @@ function frame() {
         a.zone.rotation.y = -THREE.MathUtils.degToRad(a.heading);
         const [, rx, rz] = a.dino.zone.map((v) => (v * a.dino!.scale) / U);
         a.zone.children[1].scale.set(rx * zone || 0.001, 1, rz * zone || 0.001);
-        a.cone.visible = state.cones === 'on' && !fight;
+        a.cone.visible = state.cones === 'on' && !fight && !speaking();
         a.cone.position.set(a.x, 0.02, a.z);
         a.cone.rotation.y = -THREE.MathUtils.degToRad(a.heading);
         (a.cone.material as THREE.MeshBasicNodeMaterial).opacity = i === active ? 0.34 : 0.2;
@@ -582,11 +735,21 @@ function frame() {
   const H = surface.height;
   const narrow = surface.width < H; // a phone: show at least 7 world units, and follow the selected character
   const byHeight = Math.max(state.zoom === 'game' ? 1 : 2, Math.round(H / 48 / (state.zoom === 'game' ? 11 : 5.6)));
-  const viewH = H / 48 / (narrow ? Math.max(1, Math.min(byHeight, Math.floor(surface.width / 48 / (state.zoom === 'game' ? 7 : 3.5)))) : byHeight);
+  const near = speaking() && state.cam === 'closer' && !!talk.line && state.moment !== 'walk';
+  const goalH = H / 48 / (narrow ? Math.max(1, Math.min(byHeight, Math.floor(surface.width / 48 / (state.zoom === 'game' ? 7 : 3.5)))) : byHeight + (near ? 1 : 0));
+  viewNow += (goalH - viewNow) * (speaking() && viewNow ? 1 - Math.exp(-dt * 7) : 1);
+  if (Math.abs(goalH - viewNow) < 0.03) viewNow = goalH;
+  const viewH = viewNow;
   const dist = viewH / 2 / Math.tan(THREE.MathUtils.degToRad(FOV) / 2);
   const cur = actors[active];
   const tall = cur.dino?.id === 'boss' ? 1.9 : 0.8;
-  target.lerp(new THREE.Vector3(state.zoom === 'game' && !narrow ? (state.cast === 'sheet' ? 0 : cur.x * 0.15) : cur.x, state.zoom === 'game' ? 0.8 : tall, state.zoom === 'game' ? (state.cast === 'sheet' ? -0.7 : 0) : cur.z - 0.5), 1 - Math.exp(-dt * 5));
+  if (speaking()) {
+    const mid = actors.reduce((s, a) => s + a.x, 0) / actors.length;
+    // The text box needs room under the characters, and a bubble needs room above them.
+    const room = near ? (state.form === 'A' ? -0.3 : 1.1) : 0;
+    const goal = new THREE.Vector3(narrow ? cur.x : state.moment === 'walk' ? THREE.MathUtils.clamp(mid, -2, 2) : near && state.moment === 'edge' ? cur.x : 0, 0.8, near && state.moment === 'edge' ? cur.z + room - 0.6 : room);
+    target.lerp(goal, 1 - Math.exp(-dt * 5));
+  } else target.lerp(new THREE.Vector3(state.zoom === 'game' && !narrow ? (state.cast === 'sheet' ? 0 : cur.x * 0.15) : cur.x, state.zoom === 'game' ? 0.8 : tall, state.zoom === 'game' ? (state.cast === 'sheet' ? -0.7 : 0) : cur.z - 0.5), 1 - Math.exp(-dt * 5));
   camera.position.set(target.x, target.y + Math.sin(PITCH) * dist, target.z + Math.cos(PITCH) * dist);
   camera.lookAt(target);
   camera.near = dist * 0.3;
@@ -597,6 +760,7 @@ function frame() {
   focus.value = dist - (state.zoom === 'game' ? 0 : 0.5);
   if (flat) drawFlat(H / viewH);
   else pipeline.render();
+  if (speaking()) drawSpeech(H / viewH);
   if (state.cast === 'sheet') EXPRS.forEach((_, col) => {
     const a = actors[col * 4 + 3];
     const [x, y] = toScreen(a.x, 0, a.z);
@@ -606,7 +770,11 @@ function frame() {
   const d = cur.dino;
   const each = (ms: number, n: number) => (n ? (ms / n).toFixed(1) : '-');
   const drawn = `drawn: ${faceStats.bodies} bodies (${each(faceStats.bodyMs, faceStats.bodies)} ms each), ${faceStats.patches} faces (${each(faceStats.patchMs, faceStats.patches)} ms each)`;
-  if (state.cast === 'sheet')
+  if (speaking())
+    $('hud').textContent =
+      `PROTOTYPE - throwaway (JK-23)\n${fps.toFixed(0)} fps · ${backend}\n\n${talk.line ? `line ${talk.i + 1} of ${talk.lines.length}, page ${talk.page + 1} of ${talk.pages}` : state.moment === 'shout' ? `the Encounter runs alone${talk.shout ? `: ${talk.shout.text}` : ''}` : 'no speech. Space: start again'}\n\n` +
+      `Space   all letters, then continue\n↑ ↓     select an answer\nEsc     skip the dialogue\nQ / E   form\n1 2 3 4 situation\nWASD    move the speaker\nX Z L   shout, camera, letters\nN P G   name, font, text size\nH       hide these panels\nC       scene\n(mouse and gamepad also work)`;
+  else if (state.cast === 'sheet')
     $('hud').textContent = `PROTOTYPE - throwaway (JK-22) · ${fps.toFixed(0)} fps · ${backend} · 1 sprite pixel = ${((H / viewH) * (2 / RES)).toFixed(2)} screen pixels\n${drawn}\nQ / E style · M speech · B blinking · 1 2 3 idle, walk, attack · F one attack\nR turn 45° · Z close-up · Tab next character · C scene`;
   else if (state.cast === 'faces')
     $('hud').textContent =
@@ -734,6 +902,7 @@ async function main() {
   }
   active = +q('active', '0');
   build();
+  if (speaking()) beginSpeech();
   refresh();
   if (!flat) renderer.setAnimationLoop(frame);
   else {

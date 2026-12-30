@@ -153,3 +153,42 @@ Press M to compare the mouth shapes with a simple open and close loop. Press B t
 - `src/anims.ts`: a key pose can have a `face`. The three attacks use it for the shout.
 - `tools/facecheck.ts [character]`: fails if the head on the body frame differs from a full drawing.
 - `tools/facesheet.ts`: writes a PNG sheet of all expressions without a browser.
+
+# PROTOTYPE - throwaway: Speech display (JK-23)
+
+This prototype answers one question. How does the game show speech?
+
+## Result
+
+- Form A: a bubble over the speaker, for dialogue, for lines on the way and for shouts.
+- A shout has its own spiky bubble. It stays for about one second and needs no press.
+- The camera moves closer in dialogue. It does not move closer on the way or in an Encounter.
+- The text uses the pixel font at 3 screen pixels per text pixel at 1080p. The letters appear one by one.
+- The bubble shows the name of the speaker.
+- Dialogue waits for the player. Lines on the way continue without a press.
+- The answers appear in a second bubble, over the Hero who answers.
+
+The ticket JK-23 has the full decision.
+
+## Run
+
+Run `npm run dev` and open `/dinos.html?cast=speech`.
+
+- Press Space to show all letters, and again to continue. Press Esc to skip.
+- Press the up and down arrows to select an answer. A gamepad and a mouse also work.
+- Press 1, 2, 3 or 4 for the situation: dialogue, on the way, Encounter, or screen edge.
+- Press H to hide the panels.
+
+## Forms (`?form=`)
+
+- **A "Bubble over the speaker" (chosen)**: the player looks at the character who speaks.
+- **B "Text box"**: the most room for text. A mark shows who speaks.
+- **C "Text box with portrait"**: the portrait is the same drawing at two times the resolution.
+
+Press Q or E to change the form. Press X, Z, L, N, P or G to compare the shout, camera, letters, name, font and text size.
+
+## What is in it
+
+- `src/talk.ts`: the texts, the pixel font, the line breaks, the control and the three forms. It does not import three.js.
+- `src/dinosmain.ts`: the scene, the camera, the gamepad and the portrait.
+- `tools/talkcheck.ts`: fails if a text loses words, a dialogue does not end, or an answer gives the wrong reply.

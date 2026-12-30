@@ -8,7 +8,7 @@ export const STYLES = { A: 'Same size as now', B: 'Big eyes and mouth', C: 'Same
 export type Style = keyof typeof STYLES;
 export type Expr = 'calm' | 'happy' | 'fierce' | 'shout' | 'hurt' | 'surprised' | 'worried' | 'out';
 type Eyes = 'open' | 'wide' | 'narrow' | 'shut' | 'smile' | 'squeeze' | 'cross';
-type Mouth = 'closed' | 'small' | 'wide' | 'round' | 'open' | 'grin' | 'teeth' | 'shout' | 'frown' | 'slack';
+export type Mouth = 'closed' | 'small' | 'wide' | 'round' | 'open' | 'grin' | 'teeth' | 'shout' | 'frown' | 'slack';
 export interface FaceState {
   expr: Expr;
   mouth?: Mouth; // speech
@@ -152,8 +152,11 @@ export function speech(talk: Talk, line: string, sec: number): Mouth | undefined
   const i = said(line, step);
   if (i >= line.length) return undefined; // pause: back to the mouth of the expression
   const near = line.slice(i, i + 2).toLowerCase();
+  return talk === 'loop' && !/^[.!?,]/.test(near) ? (Math.floor(sec * 6) % 2 ? 'open' : 'closed') : shapeOf(near);
+}
+/** The mouth for the next two letters. */
+export function shapeOf(near: string): Mouth {
   if (/^[.!?,]/.test(near)) return 'closed';
-  if (talk === 'loop') return Math.floor(sec * 6) % 2 ? 'open' : 'closed';
   if (/[ouw]/.test(near)) return 'round';
   if (/a/.test(near)) return 'open';
   if (/[ei]/.test(near)) return 'wide';

@@ -20,6 +20,10 @@
       #label { min-width: 340px; text-align: center; }
       #error { position: fixed; inset: 0; display: none; place-items: center; padding: 40px; color: #ff9b7a; white-space: pre-wrap; }
       canvas { touch-action: none; }
+      #talk { position: fixed; inset: 0; z-index: 1; pointer-events: none; }
+      .speech #pill { left: 8px; bottom: 8px; transform: none; }
+      .speech #label { min-width: 200px; }
+      .speech.clean :is(#hud, #panel, #pill, #touch, #note) { display: none; }
       #note { position: fixed; top: 8px; left: 50%; transform: translateX(-50%); font-size: 11px; opacity: 0.75; text-align: center; pointer-events: none; }
       #touch { display: none; position: fixed; bottom: 72px; left: 8px; right: 8px; justify-content: center; flex-wrap: wrap; gap: 6px; }
       #touch button { font: inherit; color: inherit; background: rgba(20, 16, 12, 0.88); border: 1px solid rgba(255, 220, 160, 0.3); border-radius: 8px; padding: 11px 12px; }
@@ -35,6 +39,7 @@
     </style>
   </head>
   <body>
+    <canvas id="talk"></canvas>
     <div id="hud"></div>
     <div id="panel"></div>
     <div id="note"></div>
@@ -44,6 +49,7 @@
       <button data-key="Tab">Next</button>
       <button data-key="KeyR">Turn</button>
       <button data-key="KeyF">Attack</button>
+      <button data-key="KeyE">Form</button>
       <button data-key="Space">Dodge</button>
       <button data-key="KeyX">Weapon</button>
       <button data-key="KeyC">Scene</button>
