@@ -25,12 +25,24 @@ The four Heroes as one group on a Hunt.
 _Avoid_: Team, squad
 
 **Hunt**:
-One trip from the Cavebar into a Lair and back. It is the main gameplay.
+One trip from the Cavebar through the Wilds into a Lair and back. It is the main gameplay.
 _Avoid_: Run, mission, expedition, raid
+
+**Wilds**:
+The outdoor land between the Cavebar and the Lairs.
+_Avoid_: Open world, overworld, map
 
 **Lair**:
 The place where dinosaurs live and where a Hunt happens.
 _Avoid_: Dungeon, level, map
+
+**Campfire**:
+The one place in a Lair where the Party can rest during a Hunt.
+_Avoid_: Camp, checkpoint, save point
+
+**Gathering Spot**:
+A place in a Lair where a Hero with the right Role can collect an Ingredient.
+_Avoid_: Node, resource point, harvest point
 
 **Dino**:
 An enemy creature in a Lair.
@@ -52,14 +64,34 @@ _Avoid_: Block, parry, evade
 One fight between the Party and one or more Dinos.
 _Avoid_: Battle, fight, combat
 
+**Downed**:
+The state of a Hero with no health left. He lies on the ground and loses his turns until another Hero or any healing gets him up.
+_Avoid_: Dead, knocked out, unconscious
+
+**Advantage**:
+A roll of two d20 that keeps the better one. A Hero gets it when he attacks a Dino from behind.
+_Avoid_: Flank bonus, bonus roll
+
+**Disadvantage**:
+A roll of two d20 that keeps the worse one. It cancels out with Advantage.
+_Avoid_: Penalty, malus
+
+**Surprise**:
+The state of Dinos that the Party attacks before they see it. They lose their first turn in the Encounter.
+_Avoid_: Ambush, sneak attack, first strike
+
+**Bonus Board**:
+The conditions shown at the start of an Encounter that improve the dropped Ingredients when the Party meets them.
+_Avoid_: Challenges, achievements, objectives
+
 **Ingredient**:
 An item the Party brings back from a Hunt for use in the Cavebar. A Dino drops it, or the Party gathers it in a Lair.
 _Avoid_: Loot, resource, material
 
 **Role**:
-A Hero's combat specialty, such as brute or shaman.
-_Avoid_: Class, job
+A Hero's combat specialty. The four Roles are Brute, Archer, Trapper and Shaman.
+_Avoid_: Class, job, tank (for Brute)
 
 **Bar Job**:
-A Hero's task in the Cavebar, such as brewer or cook.
+A Hero's task in the Cavebar. The four Bar Jobs are Cook, Brewer, Snack maker and Distiller. Each one uses the type of Ingredient that its Hero gathers.
 _Avoid_: Profession, station
