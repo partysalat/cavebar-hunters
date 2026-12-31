@@ -4,6 +4,7 @@ import { dinoFrame, dinoNormals, drawDino, type DinoAnim } from './dinoanims.ts'
 import { HERO_IDS, heroes3d } from './heroes3d.ts';
 import { dinoFrame2, drawDino2 } from './dinos2d.ts';
 import type { Frame } from './rig.ts';
+import { drawMotion, motionNormals, type MotionJob } from './motiondraw.ts';
 
 export interface Job {
   key: string;
@@ -17,6 +18,7 @@ export interface Job {
   t: number;
   yaw: number;
   res: number;
+  motion?: MotionJob; // JK-25: draw this, and ignore the rest
 }
 const flip = (d: Uint8ClampedArray, w: number, h: number) => {
   const o = new Uint8Array(d.length);
@@ -27,6 +29,11 @@ const sizes = new Map<string, Frame>();
 onmessage = (e: MessageEvent<Job>) => {
   const j = e.data;
   const t0 = performance.now();
+  if (j.motion) {
+    const r = drawMotion(j.motion);
+    const p = { key: j.key, frame: r.frame, w: r.w, h: r.h, color: flip(r.color, r.w, r.h), normal: flip(motionNormals(r, j.motion), r.w, r.h), ms: performance.now() - t0 };
+    return (postMessage as (m: unknown, t: Transferable[]) => void)(p, [p.color.buffer, p.normal.buffer]);
+  }
   const d = (HERO_IDS.includes(j.id) ? heroes3d({ [j.id]: j.weapon }) : dinos(j.look, j.boss)).find((x) => x.id === j.id)!;
   const size = `${j.is2d}|${j.turned}|${j.id}|${j.weapon}|${j.look}|${j.boss}`;
   if (!sizes.has(size)) sizes.set(size, j.is2d ? dinoFrame2(d, j.turned) : dinoFrame(d));

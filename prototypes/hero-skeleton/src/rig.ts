@@ -52,6 +52,16 @@ export interface Pose {
   grip: number; // 1 = both hands on a two-handed weapon
   twist: number; // moves the main shoulder forward across the body (front view)
   smear: number; // 1 = draw the weapon trail in this pose
+  // JK-25, only for the drawings with 3D joints:
+  spin: number; // the shoulders turn around the spine, in degrees. Positive = the main shoulder goes forward.
+  sx: number; // stretch and squash of the whole body, from the feet
+  sy: number;
+  reach: number; // arm length, 1 = normal
+  long: number; // weapon length, 1 = normal
+  hair: [number, number, number]; // how far the soft parts are behind the body: forward, up, to the main hand
+  beard: [number, number, number];
+  fur: [number, number, number];
+  cloth: [number, number, number];
 }
 
 const rad = (d: number) => (d * Math.PI) / 180;

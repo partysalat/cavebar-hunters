@@ -21,6 +21,8 @@ import { blinks, EXPR, EXPRS, LINES, said, speech, STYLES, type Expr, type FaceS
 import { guests, NONE } from './guests.ts';
 import { FORMS, MOMENTS, SHOUTS, Talk, type Anchor, type Form, type Moment, type Options, type Portrait } from './talk.ts';
 import type { Job } from './dinoworker.ts';
+import { FEEL, FPS, FX_FRAMES, REACH, releaseOf, VERSIONS, type Clip, type Feel, type Subject, type Version } from './motion.ts';
+import { biteReach, biteSpot, clipOf, reactOf, type MotionJob, type React } from './motiondraw.ts';
 
 // ---------- State (all of it is in the URL) ----------
 
@@ -28,9 +30,25 @@ const VARIANTS = { A: '8 directions', B: '4 diagonals, like the Heroes', C: 'Sid
 type VariantKey = keyof typeof VARIANTS;
 const url = new URL(location.href);
 const q = (k: string, d: string) => url.searchParams.get(k) ?? d;
+const version = (q('version', 'B') in VERSIONS ? q('version', 'B') : 'B') as Version;
+const preset = (v: Version) => ({ tween: FEEL[v].held ? 'off' : 'on', overlap: String(FEEL[v].overlap), stretch: String(FEEL[v].stretch), hold: String(FEEL[v].hold), rate: FEEL[v].rate, fx: v === 'A' ? 'small' : 'big' });
 const state = {
   variant: q('variant', 'A') as VariantKey,
-  cast: q('cast', 'all') as 'all' | 'flat' | 'heroes' | 'guests' | 'faces' | 'sheet' | 'speech', // faces, sheet: JK-22. speech: JK-23
+  cast: q('cast', 'all') as 'all' | 'flat' | 'heroes' | 'guests' | 'faces' | 'sheet' | 'speech' | 'motion', // faces, sheet: JK-22. speech: JK-23. motion: JK-25
+  subject: q('subject', 'club') as Subject, // JK-25, from here to `dir`
+  version,
+  speed: q('speed', '1'),
+  order: q('order', 'turns') as 'turns' | 'both',
+  tween: q('tween', preset(version).tween) as 'on' | 'off',
+  overlap: q('overlap', preset(version).overlap),
+  stretch: q('stretch', preset(version).stretch),
+  hold: q('hold', preset(version).hold),
+  rate: q('rate', preset(version).rate) as Feel['rate'],
+  fx: q('fx', preset(version).fx) as 'off' | 'small' | 'big',
+  hits: q('hits', 'roll') as Result, // a d20 decides, or always the same result
+  cinema: q('cinema', 'on') as 'on' | 'off', // the attack as a small scene. The camera moves only on a natural 20 and a close miss
+  solo: q('solo', matchMedia('(max-width: 1100px), (pointer: coarse)').matches ? 'new' : '') as '' | 'now' | 'new', // show one attack alone: the current version or the new one
+  dir: q('dir', ''), // empty = the best direction for the attack
   style: q('style', 'C') as Style,
   expr: q('expr', 'calm') as Expr,
   talk: q('talk', 'off') as MouthMode,
@@ -60,9 +78,11 @@ if (!(state.expr in EXPR)) state.expr = 'calm';
 if (!(state.form in FORMS)) state.form = 'A';
 if (!(state.moment in MOMENTS)) state.moment = 'talk';
 const RES = 96;
+type Result = 'roll' | 'hit' | 'crit' | 'miss' | 'close'; // crit = a natural 20, close = one point is missing
 const withFaces = () => state.cast === 'faces' || state.cast === 'sheet';
 const speaking = () => state.cast === 'speech';
-const turned = () => state.cast === 'guests' || withFaces() || speaking() || (state.cast === 'flat' && state.views === '8');
+const motion = () => state.cast === 'motion';
+const turned = () => state.cast === 'guests' || withFaces() || speaking() || motion() || (state.cast === 'flat' && state.views === '8');
 
 const $ = (id: string) => document.getElementById(id)!;
 
@@ -93,6 +113,13 @@ const floor = new THREE.Mesh(new THREE.PlaneGeometry(24, 16), envMat(floorTex, 1
 floor.rotation.x = -Math.PI / 2;
 floor.receiveShadow = true;
 scene.add(floor);
+// JK-25: when the camera turns, the floor must not end. The tiles are mirrored, so no edge shows.
+for (const t of [floorTex.color, floorTex.normal]) t.wrapS = t.wrapT = THREE.MirroredRepeatWrapping;
+const wideFloor = new THREE.Mesh(new THREE.PlaneGeometry(72, 48), envMat(floorTex, 3, 3));
+for (let i = 0, a = wideFloor.geometry.attributes.uv as THREE.BufferAttribute; i < a.count; i++) a.setXY(i, a.getX(i) - 1 / 3, a.getY(i) - 1 / 3); // the middle tile is the old floor
+wideFloor.rotation.x = -Math.PI / 2;
+wideFloor.receiveShadow = true;
+scene.add(wideFloor);
 const rockTex = rockTexture(64);
 const rockMat = envMat(rockTex, 1, 1);
 const rocks: THREE.Mesh[] = [];
@@ -124,10 +151,11 @@ torch.position.set(4, 1.8, -1.2);
 scene.add(torch);
 
 const focus = uniform(10);
+const sharp = uniform(8); // how deep the sharp zone is
 const pipeline = new THREE.RenderPipeline(renderer);
 const scenePass = pass(scene, camera);
 const sceneColor = scenePass.getTextureNode('output');
-const dofNode = dof(sceneColor, scenePass.getViewZNode(), focus, uniform(8), uniform(3)) as unknown as THREE.Node<'vec4'>;
+const dofNode = dof(sceneColor, scenePass.getViewZNode(), focus, sharp, uniform(3)) as unknown as THREE.Node<'vec4'>;
 const hdr = dofNode.rgb.add(bloom(sceneColor, 0.25, 0.5, 1.1).rgb);
 const graded = saturation(hdr, uniform(0.95)).mul(uniform(new THREE.Color('#ffe8cc')));
 const contrasted = graded.sub(0.18).mul(1.0).add(0.18).max(vec3(0));
@@ -163,7 +191,13 @@ const next = (w: Worker) => {
 for (let i = 0; i < Math.min(4, Math.max(1, (navigator.hardwareConcurrency || 4) - 2)); i++) {
   const w = new Worker(new URL('./dinoworker.ts', import.meta.url), { type: 'module' });
   w.onmessage = (e: MessageEvent<Sprite & { ms: number }>) => {
-    frames.set(e.data.key, e.data);
+    const p = e.data;
+    if (flat && p.key.startsWith('m|')) {
+      // A phone without a GPU needs only the finished picture. This saves two thirds of the memory.
+      toImage(p.key, p.color, p.w, p.h);
+      p.color = p.normal = new Uint8Array(0);
+    }
+    frames.set(p.key, p);
     lastMs = e.data.ms;
     next(w);
   };
@@ -221,6 +255,7 @@ interface Actor {
   size: string;
   expr?: Expr; // fixed expression in the sheet
   yelled?: boolean; // the shout of this attack is out
+  push?: number; // how far the sprite is in front of its place, toward the camera
 }
 function actor(dino: Dino | null, x: number, z: number, heading: number, old = 0, is2d = false): Actor {
   const frame = !dino && turned() ? FRAME8 : HERO_FRAME; // the first picture of a Dino or 3D Hero brings its own size
@@ -279,6 +314,8 @@ function build(keep = true) {
       ? EXPRS.flatMap((expr, col) => [0, 1, 2, 3].map((row) => ({ ...actor(null, -8.05 + col * 2.3, -4.1 + row * 2.75, 90, row), expr })))
       : speaking()
       ? speechCast(nicker, cap)
+      : motion()
+      ? motionCast(cap, boss)
       : state.cast === 'guests' || state.cast === 'faces'
       ? HEROES.map((_, i) => actor(null, i < 4 ? -4.8 + i * 3.2 : -3.2 + (i - 4) * 3.2, i < 4 ? 3.9 : 0.9, state.cast === 'faces' ? (i % 2 ? 135 : 45) : i % 2 ? 180 : 0, i))
       : state.cast !== 'heroes'
@@ -377,6 +414,526 @@ function drawSpeech(perUnit: number) {
   talk.draw(pen, options(), actors.filter((a) => !a.dino).map((a) => HEROES[a.old].id), place, portrait);
 }
 
+// ---------- Attacks (JK-25): the current version and the new one, next to each other ----------
+
+/** The attack for this result. Up to the hit, all results have the same drawings. */
+const clipIn = (d: { feel: Feel | null; clip: Clip }, o: Outcome): Clip => (cinema() ? clipOf(state.subject, d.feel, true, state.subject === 'bite' && o === 'tumble') : d.clip);
+interface Side {
+  feel: Feel | null; // null = the current version
+  clip: Clip;
+  attacker: Actor;
+  target: Actor;
+  fx: Actor;
+  dust: Actor; // the dust of the target
+  start: number; // second of the loop in which this attack begins
+}
+let duel: Side[] = [];
+let clock = 0; // seconds in the loop. Slow motion and the frame steps change only this.
+let paused = false;
+let startAt = q('at', ''); // open the page at this second of the loop, paused
+const dirNow = () => (state.dir ? +state.dir : state.subject === 'club' ? 0 : 45);
+const feelNow = (): Feel => ({ push: FEEL[state.version].push, held: state.tween === 'off', overlap: +state.overlap, stretch: +state.stretch, hold: +state.hold, rate: cinema() && state.rate === 'strike' ? 'slow' : state.rate, tempo: FEEL[state.version].tempo, hits: true });
+const ground = (deg: number, units: number): [number, number] => [(Math.cos(THREE.MathUtils.degToRad(deg)) * units) / U, (Math.sin(THREE.MathUtils.degToRad(deg)) * units) / U];
+// On a phone the fight gets the room between the timeline and the buttons: [top, bottom] in CSS pixels.
+const touch = matchMedia('(max-width: 1100px), (pointer: coarse)'); // the same as in dinos.html
+const upright = () => innerWidth < innerHeight;
+const cinema = () => state.cinema === 'on';
+const single = () => state.solo !== '' || cinema();
+const alone = () => single() || (state.subject === 'bite' && upright()); // one pair at a time, in the same place. Two bites do not fit on an upright phone.
+const playing = () => duel.findLast((d) => d.start <= clock) ?? duel[0];
+const room = () => !touch.matches ? [84, innerHeight - 150] : [upright() && !single() ? 94 : upright() ? 58 : 38, $('duel').getBoundingClientRect().top - 4];
+/** World units for each CSS pixel, so that both pairs fit in the room. A close-up shows only the new version. */
+function unitsPerPixel() {
+  const [w, h] = cinema() ? (state.subject === 'club' ? [8, 5] : [10.4, 11]) : state.subject === 'club' ? (alone() ? [7.3, 4.6] : upright() ? [6.8, 6.8] : [12, 4.2]) : alone() ? [10.4, 10.6] : [20, 9.4];
+  return Math.max(w / innerWidth, h / (room()[1] - room()[0])) * (state.zoom === 'close' ? 0.8 : 1);
+}
+const reach = () => (!cinema() ? REACH[state.subject] : state.subject === 'club' ? REACH.club + 36 : biteReach(feelNow())); // from above, the club lands on the head and not on the back
+function motionCast(cap: Dino, boss: Dino): Actor[] {
+  const club = state.subject === 'club';
+  const narrow = innerWidth < innerHeight;
+  const dir = dirNow();
+  const [rx, rz] = cinema() && !club ? biteSpot(feelNow(), dir).map((v) => v / U) : ground(dir, reach());
+  duel = (state.solo === 'now' && !cinema() ? [null] : single() ? [feelNow()] : [null, feelNow()]).map((feel, i): Side => {
+    const s = i ? 1 : -1;
+    // The middle between attacker and target is in the middle of its half of the screen.
+    const [x, z] = alone() ? [-rx / 2 - (club ? 0.25 : 0), (club ? 0 : narrow ? 2 : 1.3) - rz / 2] : narrow ? [-rx / 2, s * 2 - rz / 2] : [s * (club ? 2.5 : 5) - rx / 2, (club ? 0.8 : 1.3) - rz / 2];
+    const attacker = club ? actor(null, x, z, dir) : actor(boss, x, z, dir, 0, true);
+    const target = club ? actor(cap, x + rx, z + rz, norm(dir + 180), 0, true) : actor(null, x + rx, z + rz, norm(dir + 180), 2);
+    const [fx, dust] = [actor(null, x, z, dir), actor(null, target.x, target.z, dir)];
+    fx.proxy.visible = dust.proxy.visible = false;
+    attacker.push = club ? 60 : feetBelow(boss) + 45; // the club is in front of the target. The head of the Dino goes lower than its feet.
+    for (const m of attacker.zone?.children ?? []) m.position.x = (REACH.bite - 10) / U; // the jaws land further away than the old ground area
+    if (target.cone) target.cone.visible = false;
+    if (target.zone) target.zone.visible = false;
+    return { feel, clip: clipOf(state.subject, feel, cinema()), attacker, target, fx, dust, start: 0 };
+  });
+  const [a, b] = duel.map((d) => d.clip);
+  if (!b) return duel.flatMap((d) => [d.attacker, d.target, d.fx, d.dust]);
+  if (state.order === 'both' && !alone()) for (const d of duel) d.start = Math.max(a.hit, b.hit) - d.clip.hit; // both hits land together
+  else duel[1].start = a.dur + 0.9;
+  return duel.flatMap((d) => [d.attacker, d.target, d.fx, d.dust]);
+}
+function loopSec() {
+  if (!cinema()) return Math.max(...duel.map((d) => d.start + d.clip.dur)) + 0.9;
+  const r = reacting();
+  return Math.max(duel[0].clip.dur, duel[0].clip.hit + r.dur - r.hit) + 0.5;
+}
+// The attack roll: d20 + hit bonus against armor class. It replaces the Dodge. The numbers are only examples.
+const ROLL = { club: { bonus: 5, armor: 14 }, bite: { bonus: 7, armor: 15 } };
+const d20 = () => 1 + Math.floor(Math.random() * 20);
+let die = +q('die', '') || d20(); // die=12 in the link sets the first roll
+const missing = () => ROLL[state.subject].armor - ROLL[state.subject].bonus - rolled(); // points that the roll needs to hit
+const rolled = () => (state.hits === 'crit' ? 20 : state.hits === 'close' ? ROLL[state.subject].armor - ROLL[state.subject].bonus - 1 : die);
+const hitting = () => state.hits === 'hit' || (state.hits !== 'miss' && (rolled() === 20 || missing() <= 0));
+// The die decides how big the scene gets. A natural 20 and a miss by one point get slow motion and a close-up: about one roll in ten.
+const big = () => cinema() && state.hits !== 'hit' && state.hits !== 'miss' && (rolled() === 20 || missing() === 1);
+type Outcome = React | 'close'; // close = the jump of a close miss
+const outcome = (): Outcome => (!hitting() ? (big() ? 'close' : 'leap') : big() ? 'tumble' : 'shove');
+const reactionIn = (o: Outcome): React => (o === 'close' ? 'leap' : o);
+const reacting = (r = reactionIn(outcome())) => reactOf(state.subject, feelNow(), r);
+const LATE = 0.06; // a close miss: the target jumps at the last moment
+/** How fast the time goes. Slow before the strike, almost still in the hit. */
+function pace() {
+  if (!big()) return 1;
+  const [left, hold] = [duel[0].clip.hit - clock, +state.hold / 12];
+  if (left > 0.22) return left > 0.34 ? 1 : 0.5;
+  if (!hitting()) return left > -0.2 ? 0.25 : 1;
+  if (state.subject === 'bite' && left < -hold - 0.06) {
+    // The Boss Dino has more to show. Slow again in the moment when it lets go.
+    const go = clock - releaseOf(duel[0].clip, feelNow());
+    return go > -0.1 && go < 0.3 ? 0.4 : 0.85;
+  }
+  return left > 0.01 ? 0.25 : left > -hold - 0.06 ? 0.35 : left > -hold - 0.45 ? 0.6 : 1;
+}
+const half = (x: number) => Math.abs(x * 24 - Math.round(x * 24)) > 0.01; // a drawing that only slow motion shows
+/** The drawing at this time, and the place on the way to the next drawing. The 48 drawings per second show only in slow motion. */
+function momentOf(c: Clip, t: number) {
+  const n = Math.max(0, c.drawings.findLastIndex((x) => x.at <= t + 1e-6));
+  const [p, q2] = [c.drawings[n], c.drawings[n + 1] ?? c.drawings[n]];
+  const u = THREE.MathUtils.clamp((t - p.at) / (q2.at - p.at || 1), 0, 1);
+  let i = n;
+  while (!big() && i && half(c.drawings[i].at)) i--;
+  return { i, held: c.drawings[i].held, move: p.move + (q2.move - p.move) * u, rise: p.rise + (q2.rise - p.rise) * u };
+}
+type CameraKey = [t: number, units: number, up: number, zoom: number, turn: number];
+/** The camera of the scene. t = second from the hit, units = in front of the attacker, up = height, turn = degrees around the fight. */
+function cameraPath(o: Outcome): CameraKey[] {
+  const hold = +state.hold / 12;
+  const r = reacting(reactionIn(o));
+  if (state.subject === 'bite') return bitePath(o, start(), Math.abs(r.drawings[r.drawings.length - 1].move));
+  const far = Math.abs(r.drawings[r.drawings.length - 1].move) * (duel[0].target.dino?.scale ?? 1);
+  const both = (reach() + far) / 2; // attacker and target are in the picture
+  const wide = Math.min(1, (8 * U) / (reach() + far + 140));
+  // Every roll starts in the same still view, so the camera does not tell the result before the die stops.
+  // A normal hit and a normal miss keep it. Only a natural 20 and a close miss move the camera (the user decided this).
+  const still = [70, 8, 0.78, 0] as const;
+  // The camera goes behind the shoulder, around to the side in slow motion, on while the hit stands still, and then back
+  if (o === 'tumble') return [[start(), ...still], [FREE, ...still], [-0.2, 68, 36, 1.22, -38], [0, 86, 14, 1.6, 10], [hold + 0.02, 92, 14, 1.65, 38], [hold + 0.24, both, 10, wide, 50], [hold + 1.2, both + 8, 6, wide * 1.04, 58], [hold + 2, both, 6, wide, 0]];
+  if (o === 'close') return [[start(), ...still], [FREE, ...still], [-0.2, 68, 36, 1.2, -32], [0, 104, 30, 1.36, 8], [0.2, 112, 34, 1.4, 34], [0.42, both, 10, wide, 44], [0.9, both + 8, 6, wide, 48], [1.4, ...still]];
+  return [[start(), ...still]];
+}
+const start = () => -duel[0].clip.hit;
+const FREE = -0.42; // second from the hit when the die stops. Before it, the camera is still.
+/** The same rule for the Boss Dino: only a natural 20 and a close miss move the camera. */
+function bitePath(o: Outcome, start: number, far: number): CameraKey[] {
+  const hold = +state.hold / 12;
+  const at = reach();
+  const still = [at * 0.5, 40, 0.84, 0] as const;
+  if (o === 'close') return [[start, ...still], [FREE, ...still], [-0.2, at * 0.32, 60, 1, -40], [0, at * 0.72, 60, 1.2, -8], [0.2, at * 0.75, 60, 1.2, 22], [0.5, at * 0.6, 50, 1, 42], [0.95, at * 0.5, 40, 0.9, 46], [1.5, ...still]];
+  if (o !== 'tumble') return [[start, ...still]];
+  const room2 = upright() ? 0.74 : 0.86; // both must fit next to each other
+  const go = releaseOf(clipOf('bite', feelNow(), true, true), feelNow()) + start; // it lets go
+  return [
+    [start, ...still], [FREE, ...still],
+    [-0.2, at * 0.32, 60, 1, -40], [0, at * 0.8, 60, 1.3, -8], [hold + 0.02, at * 1.02, 70, 1.3, 14], // the jaws close, and the picture stands still
+    [hold + 0.3, at * 0.55, 205, 1.12, 40], [hold + 0.78, at * 0.55, 210, 1.25, 58], // from the front: it lifts and shakes
+    [go - 0.12, at * 0.7, 150, 1.05, 20], [go, at * 0.8, 230, 0.92, 4], // around to the side for the throw
+    [go + 0.65, (at + far) * 0.56, 60, room2, -10], [go + 1.3, (at + far) * 0.58, 50, room2 + 0.04, 0], // follows the flight, with both in the picture
+  ];
+}
+function cameraAt(t: number, o: Outcome): number[] {
+  const keys = cameraPath(o);
+  const k = Math.max(0, keys.findLastIndex((x) => x[0] <= t));
+  const [p, q2] = [keys[k], keys[k + 1] ?? keys[k]];
+  const u = q2 === p ? 0 : THREE.MathUtils.clamp((t - p[0]) / (q2[0] - p[0]), 0, 1);
+  // The turn goes on evenly around the hit. All else starts and ends softly.
+  return [1, 2, 3, 4].map((n) => p[n] + (q2[n] - p[n]) * (n === 4 && p[4] && q2[4] ? u : u * u * (3 - 2 * u)));
+}
+/** It follows the time of the attack, so slow motion slows it too. */
+function shot(): { at: THREE.Vector3; zoom: number; turn: number } {
+  const [units, up, zoom, turn] = cameraAt(clock - duel[0].clip.hit, outcome());
+  const [x, z] = ground(dirNow(), units);
+  return { at: new THREE.Vector3(duel[0].attacker.x + x, 0.8 + up / U, duel[0].attacker.z + z), zoom, turn };
+}
+let camTurn = 0; // degrees that the camera has turned around the fight
+const nearer = (o: { x: number; z: number }) => o.x * Math.sin(THREE.MathUtils.degToRad(camTurn)) + o.z * Math.cos(THREE.MathUtils.degToRad(camTurn)); // how near to the camera, on the ground
+/** The direction to draw: the direction on the ground, seen from the camera at second `t` from the hit. */
+const seen = (deg: number, t: number, o: Outcome) => (cinema() ? norm(Math.round((deg + cameraAt(t, o)[3]) / 45) * 45) : deg);
+/** Second in the attack. A miss does not hold, so it leaves out the time of the hold.
+ *  shortcut: the soft parts jump a little there. The game needs pictures without the hold. */
+function secOf(d: Side) {
+  const s = clock - d.start;
+  return hitting() || s < d.clip.hit + 1 / 12 - 1e-6 ? s : s + (d.feel?.hold ?? 0) / 12;
+}
+const motionKey = (j: MotionJob) => 'm|' + JSON.stringify(j);
+function askMotion(j: MotionJob): string {
+  const key = motionKey(j);
+  if (!asked.has(key)) {
+    asked.add(key);
+    queue.push({ key, motion: j, res: RES } as Job);
+    const w = idle.pop();
+    if (w) next(w);
+  }
+  return key;
+}
+const fxSize = () => (state.fx === 'big' ? 1 : 0.65);
+// A Hero leaps to the side that is nearer to the camera, so the head of the Dino does not hide the jump. A Dino hops back.
+const sideways = () => (Math.cos(THREE.MathUtils.degToRad(dirNow())) >= 0 ? 1 : -1);
+const leapWay = () => (state.subject === 'bite' && missIn(outcome()) ? norm(dirNow() + 90 * sideways()) : norm(dirNow() + 180));
+const missIn = (o: Outcome) => o === 'leap' || o === 'close';
+/** Second from the hit in which drawing `i` begins */
+const attackAt = (d: Side, i: number, o: Outcome) => {
+  const x = clipIn(d, o).drawings[i];
+  return x.at - d.clip.hit - (missIn(o) && x.phase === 'recover' ? (d.feel?.hold ?? 0) / 12 : 0);
+};
+const reactAt = (i: number, o: Outcome) => reacting(reactionIn(o)).drawings[i].at - reacting(reactionIn(o)).hit + (o === 'close' ? LATE : 0);
+const attackPic = (d: Side, i: number, o = outcome(), t = attackAt(d, i, o)): MotionJob => ({ subject: state.subject, feel: d.feel, yaw: seen(dirNow(), t, o), res: RES, ...(cinema() && { cinema: true }), ...(state.subject === 'bite' && o === 'tumble' && cinema() && clipIn(d, o).drawings[i].at >= d.clip.hit - 1e-6 && { far: true }), i });
+const attackFx = (d: Side, e: Clip['events'][number], k: number, o = outcome()): MotionJob => ({ ...attackPic(d, e.i, o, attackAt(d, e.i, o) + k / FPS), fx: { kind: e.kind, k, size: fxSize() * (e.kind === 'stomp' ? 0.75 : 1) } });
+const reactPic = (i: number, o = outcome(), t = reactAt(i, o)): MotionJob => ({ subject: state.subject, feel: feelNow(), yaw: seen(norm(dirNow() + 180 - 45 * sideways() * reacting(reactionIn(o)).drawings[i].aside), t, o), res: RES, react: reactionIn(o), i });
+const reactDust = (i: number, k: number, o = outcome()): MotionJob => ({ ...reactPic(i, o, reactAt(i, o) + k / FPS), fx: { kind: 'stomp', k, size: fxSize() * 0.9 } });
+/** The Dino that waits: its idle drawings, in the direction for this moment */
+const waiting = (b: Actor, yaw: number): string[] => (b.dino ? Array.from({ length: steps(anim3(b.dino, 'idle')) }, (_, k) => ask(b.dino!, true, 'idle', k, steps(anim3(b.dino!, 'idle')), yaw)) : []);
+let wanted = new Set<string>();
+let wantedFor = '';
+/** Asks for all pictures of both attacks. Returns how many are ready. */
+function motionReady(): [number, number] {
+  const now = JSON.stringify([state.subject, feelNow(), state.version, state.solo, state.cinema, state.fx, dirNow(), state.look]);
+  if (now !== wantedFor) {
+    wantedFor = now;
+    const each = <T,>(f: (k: number) => T) => Array.from({ length: FX_FRAMES }, (_, k) => f(k));
+    // Every result of the roll, so the next roll does not have to wait
+    const outcomes: Outcome[] = cinema() ? ['leap', 'close', 'shove', 'tumble'] : ['leap'];
+    const ends = Array.from({ length: 100 }, (_, k) => 0.9 + k * 0.04); // seconds from the hit
+    const jobs = duel.flatMap((d) =>
+      outcomes.flatMap((o): MotionJob[] => {
+        const r = reacting(reactionIn(o));
+        const clip = clipIn(d, o);
+        const quick = cinema() && (o === 'leap' || o === 'shove'); // no slow motion, so no drawings for it
+        return [
+          ...clip.drawings.flatMap((x, i) => ((missIn(o) && cinema() && x.phase === 'hold') || (quick && half(x.at)) ? [] : [attackPic(d, i, o)])),
+          ...(cinema() ? ends.filter((t) => t >= clip.dur - clip.hit - 0.1).map((t) => attackPic(d, clip.drawings.length - 1, o, t)) : []), // stands there while the camera goes back
+          ...(d.feel && state.fx !== 'off' ? clip.events.filter((e) => !cinema() || !missIn(o) || e.kind === 'stomp').flatMap((e) => each((k) => attackFx(d, e, k, o))) : []),
+          ...r.drawings.flatMap((x, i) => (x.held || (quick && half(x.at)) ? [] : [reactPic(i, o)])),
+          ...(cinema() && !d.target.dino ? ends.filter((t) => t >= r.dur - r.hit - 0.1).map((t) => reactPic(r.drawings.length - 1, o, t)) : []),
+          ...(state.fx !== 'off' ? r.events.filter((e) => e.kind === 'stomp').flatMap((e) => each((k) => reactDust(e.i, k, o))) : []),
+        ];
+      }),
+    );
+    const { clip, target: b } = duel[0];
+    const stands = cinema() ? outcomes.flatMap((o) => [...clip.drawings.map((_, i) => attackAt(duel[0], i, o)).filter((t) => t <= -0.3), ...ends].map((t) => seen(dirNow() + 180, t, o))) : [];
+    wanted = new Set([...jobs.map(askMotion), ...[...new Set(stands)].flatMap((yaw) => waiting(b, yaw))]);
+    // Old settings would fill the memory: one Boss Dino attack is about 80 MB.
+    if (frames.size > (state.subject === 'bite' && flat ? 140 : 700)) for (const k of [...frames.keys()]) if (k.startsWith('m|') && !wanted.has(k)) frames.delete(k), asked.delete(k), images.delete(k);
+  }
+  return [[...wanted].filter((k) => frames.has(k)).length, wanted.size];
+}
+function tickMotion(dt: number) {
+  const [ready, all] = motionReady();
+  const loading = ready < all;
+  if (loading) {
+    clock = 0;
+    $('dodge').textContent = `Drawing ${ready} of ${all} pictures`;
+    $('dodge').style.color = '#e8e2d4';
+    verdictUntil = performance.now() + 60;
+  } else if (startAt) {
+    [clock, paused, startAt] = [+startAt, true, ''];
+    labelButtons();
+  }
+  else if (!paused && (clock += dt * +state.speed * pace()) >= loopSec()) {
+    [clock, die] = [0, d20()];
+  }
+  const dir = dirNow();
+  if (cinema()) duel[0].clip = clipIn(duel[0], outcome());
+  camTurn = cinema() ? shot().turn : 0;
+  let shake = 0;
+  for (const d of duel) {
+    const { clip, attacker: a, target: b, fx, dust } = d;
+    const sec = secOf(d);
+    const running = sec >= 0 && sec < clip.dur;
+    const missed = running && !hitting();
+    const now = momentOf(clip, sec);
+    const i = running || cinema() ? now.i : 0;
+    const pic = frames.get(motionKey(running ? attackPic(d, i) : attackPic(d, i, outcome(), clock - d.start - clip.hit)));
+    if (pic) show(a, pic);
+    const scale = a.dino?.scale ?? 1;
+    const oldMove = !d.feel && a.dino && running ? pose3(anim3(a.dino, 'attack'), clip.drawings[i].t).move ?? 0 : 0;
+    const [mx, mz] = ground(dir, (cinema() ? now.move : d.feel ? clip.drawings[i].move : oldMove) * scale);
+    const place = (o: Actor, x: number, z: number) => {
+      o.mesh.position.set(x, 0.05, z);
+      o.mesh.rotation.set(-PITCH, THREE.MathUtils.degToRad(camTurn), 0, 'YXZ'); // faces the camera
+      o.proxy.position.copy(o.mesh.position);
+      o.proxy.rotation.y = Math.atan2(sun.position.x, sun.position.z);
+    };
+    place(a, a.x + mx, a.z + mz);
+    if (cinema()) a.mesh.position.y += now.rise / U; // the shadow stays on the ground
+
+    // The ground area shows whom the attack can hit. The flash is gone: it marked the time for a Dodge.
+    const left = clip.hit - sec;
+    if (cinema() && a.zone && a.cone) a.zone.visible = a.cone.visible = false;
+    else if (a.dino && a.zone && a.cone) {
+      const long = Math.min(1.55, clip.hit);
+      showZone(a, running && left < long && left > -0.12 ? Math.min(1, 1 - left / long) : 0);
+      a.cone.visible = false;
+    }
+
+    // What the target and the camera do belongs to the effects. The attack itself does not change.
+    const lands = !missed && !!d.feel && d.feel.hits && state.fx !== 'off' && !loading;
+    const since = lands ? sec - clip.hit : -1;
+    const hold = (d.feel?.hold ?? 0) / 12;
+    const px = 2 / RES; // one sprite pixel in world units
+    const power = (state.fx === 'big' ? 1 : 0.5) * (a.dino || (big() && hitting()) ? 1 : 0.5);
+    let [back, jitter] = [0, 0];
+    if (since >= 0) {
+      if (since < hold) jitter = (Math.floor(since * 24) % 2 ? 1 : -1) * px * 2;
+      const s = since - hold;
+      if (s > 0) back = 50 * power * (1 - Math.exp(-11 * s)) * THREE.MathUtils.clamp(1 - (s - 0.55) / 0.45, 0, 1);
+    }
+    const [kx, kz] = ground(dir, back);
+    place(b, b.x + kx + jitter, b.z + kz);
+    b.flash.value = since >= 0 && since < 1 / 12 ? 0.3 : 0;
+    b.yaw = seen(norm(dir + 180), clock - d.start - clip.hit, outcome());
+    // A miss: the target jumps clear, so that the attack passes at the `hit` of the jump. Then it walks back.
+    // In the cinema, a hit throws it back, and it stays there: the next loop is a new scene.
+    const react = reacting();
+    const air = clock - d.start - clip.hit + react.hit - (outcome() === 'close' ? LATE : 0);
+    if (cinema() && !b.dino) b.push = clock > clip.hit - 0.09 ? a.push! + 10 : 0; // from the strike on, the jaws must not hide the Hero
+    const jumps = clock >= d.start && (!hitting() || cinema()) && !loading && air >= 0;
+    const home = jumps && !cinema() ? THREE.MathUtils.clamp((air - react.dur) / (b.dino ? 0.5 : 0.7), 0, 1) : 0;
+    const then = momentOf(react, air); // the place changes on every screen frame, the drawing does not
+    if (jumps) {
+      const far = (e: { move: number }) => ground(leapWay(), e.move * (b.dino?.scale ?? 1));
+      const [sx, sz] = far({ move: then.move * (1 - home) });
+      // The flight out of the jaws starts on the line of the attack
+      const [lx, lz] = cinema() && !b.dino && outcome() === 'tumble' && air > react.hit ? ground(dir, reach()).map((v, k) => v + (k ? a.z - b.z : a.x - b.x)) : [0, 0];
+      place(b, b.x + lx + sx + jitter, b.z + lz + sz);
+      b.mesh.position.y += then.rise / U;
+      const e = state.fx !== 'off' ? react.events.findLast((x) => x.kind === 'stomp' && air >= x.at && air < x.at + FX_FRAMES / 12) : undefined;
+      const puff = e && frames.get(motionKey(reactDust(e.i, Math.floor((air - e.at) * 12), cinema() ? outcome() : 'leap')));
+      dust.mesh.visible = !!puff;
+      if (e && puff) {
+        show(dust, puff);
+        dust.push = 10;
+        const [ex, ez] = far(e);
+        place(dust, dust.x + lx + ex, dust.z + lz + ez);
+      }
+    } else dust.mesh.visible = false;
+    if (!b.dino && home > 0 && home < 1) b.yaw = norm(leapWay() + 180); // looks where it walks
+    const stays = cinema() && !b.dino && air >= react.dur; // it stays as it is, until the next scene
+    if (jumps && (air < react.dur || stays)) {
+      const o = cinema() ? outcome() : 'leap';
+      const p = frames.get(motionKey(stays ? reactPic(then.i, o, clock - clip.hit) : reactPic(then.i, o)));
+      if (p) show(b, p);
+    } else if (b.dino && home > 0 && home < 1) showDino(b, 'walk', ((air - react.dur) / 0.8) % 1);
+    else if (b.dino) {
+      const n = steps(anim3(b.dino, 'idle'));
+      const k = since >= 0 && since < 0.8 ? 0 : Math.floor((performance.now() / 1000) * 12) % n;
+      const p = frames.get(ask(b.dino, true, 'idle', k, n, b.yaw)) ?? (b.sprite ? undefined : frames.get(ask(b.dino, true, 'idle', 0, n, b.yaw)));
+      if (p) show(b, p);
+    } else {
+      const h = HEROES[b.old];
+      const p = drawWithFace(h, weaponOf(h.id), b.yaw, home > 0 && home < 1 ? 'walk' : 'idle', home < 1 ? home * 0.7 : 0, RES, { style: 'C', expr: since >= 0 && since < 0.9 ? 'hurt' : left < 1.2 && left > 0 ? 'worried' : jumps ? 'happy' : 'calm' }, b.shown);
+      if (p) show(b, p as Sprite);
+    }
+
+    // Effects: dust, sparks, camera shake
+    const e = running && d.feel && state.fx !== 'off' ? clip.events.findLast((x) => sec >= x.at && sec < x.at + FX_FRAMES / 12 && !(missed && x.kind === 'hit')) : undefined;
+    const k = e ? Math.floor((sec - e.at) * 12) : 0;
+    const p = e && frames.get(motionKey(attackFx(d, e, k)));
+    fx.mesh.visible = !!p;
+    if (e && p) {
+      show(fx, p);
+      fx.push = a.push! + 20 + (e.kind === 'hit' ? Math.max(0, nearer(b) - nearer(a)) * U * 0.8 : 0); // a hit is in front of the target too. More would blur it.
+      const [ex, ez] = ground(dir, e.move * scale);
+      place(fx, fx.x + ex, fx.z + ez);
+      fx.flash.value = e.kind === 'hit' && k < 2 ? 0.35 : 0;
+      const s = sec - e.at;
+      if (s < 0.3) shake = (e.kind === 'hit' ? 6 : 2.5) * power * (1 - s / 0.3) * (Math.floor(s * 24) % 2 ? -1 : 1);
+    }
+  }
+  if (alone())
+    for (const d of duel) {
+      const on = d === playing();
+      for (const o of [d.attacker, d.target]) o.mesh.visible = o.proxy.visible = on;
+      if (cinema() && momentOf(d.clip, secOf(d)).held) d.target.mesh.visible = d.target.proxy.visible = false; // it is in the picture of the Dino
+      if (!on) d.fx.mesh.visible = d.dust.mesh.visible = d.attacker.zone!.visible = false;
+    }
+  return Math.round(shake) * (2 / RES); // whole sprite pixels, or the picture gets blurry
+}
+const PHASES = { start: '#d89a3c', strike: '#ff5a30', hit: '#ffffff', hold: '#c9c2b4', recover: '#5f86a8' };
+function drawTimeline() {
+  const c = pen.canvas;
+  if (c.width !== surface.width || c.height !== surface.height) [c.width, c.height] = [surface.width, surface.height];
+  pen.clearRect(0, 0, c.width, c.height);
+  if (cinema() && !paused && clock) {
+    // A short cut to black between two scenes
+    pen.globalAlpha = THREE.MathUtils.clamp(Math.max(1 - clock / 0.12, 1 - (loopSec() - clock) / 0.18), 0, 1);
+    pen.fillStyle = '#050407';
+    pen.fillRect(0, 0, c.width, c.height);
+  }
+  const r = surface.width / innerWidth;
+  const narrow = surface.width < surface.height;
+  // The throw of a natural 20 is longer. The timeline must not tell it before the die stops.
+  const shown = duel.map((d) => (clock < d.clip.hit + FREE ? { ...d, clip: clipIn(d, 'shove') } : d));
+  const scale = Math.min((narrow ? 0.9 : 0.42) * c.width, 620 * r) / Math.max(...shown.map((d) => d.clip.dur));
+  shown.forEach((d, n) => {
+    const w = scale * d.clip.dur;
+    const mid = narrow || single() ? c.width / 2 : c.width * (n ? 0.74 : 0.26);
+    const small = touch.matches;
+    const [x0, y] = [mid - (scale * Math.max(...shown.map((o) => o.clip.dur))) / 2, small ? (narrow ? 46 + n * 36 : 20) * r : c.height - 118 * r];
+    pen.globalAlpha = alone() && duel[n] !== playing() ? 0.4 : 1;
+    pen.fillStyle = 'rgba(0, 0, 0, 0.6)';
+    pen.fillRect(x0 - 8 * r, y - (small ? 18 : 24) * r, scale * Math.max(...shown.map((o) => o.clip.dur)) + 16 * r, (small ? 34 : 50) * r);
+    d.clip.drawings.forEach((p, i) => {
+      const end = d.clip.drawings[i + 1]?.at ?? d.clip.dur;
+      pen.fillStyle = PHASES[p.phase];
+      pen.fillRect(x0 + p.at * scale + r / 2, y, (end - p.at) * scale - r, (small ? 8 : 12) * r);
+    });
+    const sec = secOf(d);
+    if (sec >= 0 && sec < d.clip.dur) {
+      pen.fillStyle = '#ffffff';
+      pen.fillRect(x0 + sec * scale - r, y - 4 * r, 2 * r, (small ? 18 : 24) * r);
+    }
+    pen.font = `bold ${13 * r}px ui-monospace, Menlo, monospace`;
+    pen.fillStyle = '#e8e2d4';
+    pen.fillText(d.feel ? `${cinema() ? 'Cinema' : 'New'} ${state.version}: ${VERSIONS[state.version]}` : 'Before', x0, y - (small ? 6 : 8) * r);
+    pen.textAlign = 'right';
+    pen.font = `${11 * r}px ui-monospace, Menlo, monospace`;
+    pen.fillText(small ? `hit ${d.clip.hit.toFixed(2)} s, all ${d.clip.dur.toFixed(2)} s` : `hit after ${d.clip.hit.toFixed(2)} s, all ${d.clip.dur.toFixed(2)} s, ${d.clip.drawings.length} drawings`, x0 + (small ? scale * Math.max(...shown.map((o) => o.clip.dur)) : Math.max(w, scale * 0.1)), y - (small ? 6 : 8) * r);
+    pen.textAlign = 'left';
+  });
+}
+/** The d20 rolls while the attacker gets ready. It stops before the strike, in time for the jump. */
+function drawDie() {
+  const d = playing();
+  const sec = secOf(d);
+  if (state.hits === 'hit' || state.hits === 'miss' || sec < 0 || sec >= d.clip.dur) return;
+  const r = surface.width / innerWidth;
+  const { bonus, armor } = ROLL[state.subject];
+  const left = d.clip.hit - sec;
+  const done = left <= reacting('leap').hit; // the target reacts when the die stops
+  const n = done ? rolled() : 1 + ((Math.floor(clock * 14) * 7) % 20);
+  const good = hitting();
+  const corner = cinema() && touch.matches && !upright(); // a phone on its side has no free room in the middle
+  const [x, y, R] = [corner ? 40 * r : surface.width / 2 - 78 * r, (!touch.matches ? (cinema() ? 50 : innerHeight - 182) : corner ? 68 : upright() ? room()[0] + 36 : room()[1] - 30) * r, 24 * r];
+  const at = (k: number, l: number): [number, number] => [x + Math.sin(k + (done ? 0 : clock * 9)) * l, y - Math.cos(k + (done ? 0 : clock * 9)) * l];
+  const shape = (n2: number, l: number) => {
+    pen.beginPath();
+    for (let k = 0; k < n2; k++) pen.lineTo(...at((k * 2 * Math.PI) / n2, l));
+    pen.closePath();
+  };
+  pen.globalAlpha = 1;
+  pen.fillStyle = 'rgba(0, 0, 0, 0.7)';
+  pen.fillRect(x - R - 8 * r, y - R - 4 * r, 232 * r, 2 * R + 8 * r);
+  shape(6, R);
+  pen.fillStyle = done ? (good ? '#a8301c' : '#3f6a8c') : '#5a4630';
+  pen.fill();
+  pen.strokeStyle = '#e8d8b0';
+  pen.lineWidth = 2 * r;
+  pen.stroke();
+  shape(3, R * 0.72);
+  pen.lineWidth = r;
+  pen.stroke();
+  pen.textAlign = 'center';
+  pen.fillStyle = '#ffffff';
+  pen.font = `bold ${17 * r}px ui-monospace, Menlo, monospace`;
+  pen.fillText(String(n), x, y + 6 * r);
+  pen.textAlign = 'left';
+  pen.font = `${12 * r}px ui-monospace, Menlo, monospace`;
+  pen.fillText(done ? `${rolled()} + ${bonus} = ${rolled() + bonus}, armor ${armor}` : `d20 + ${bonus}, armor ${armor}`, x + R + 10 * r, y - 5 * r);
+  if (done) {
+    pen.font = `bold ${17 * r}px ui-monospace, Menlo, monospace`;
+    pen.fillStyle = rolled() === 20 ? '#ffd860' : good ? '#ff8060' : '#9cd0ff';
+    pen.fillText(rolled() === 20 ? 'NATURAL 20!' : good ? 'HIT' : missing() === 1 ? 'CLOSE MISS' : 'MISS', x + R + 10 * r, y + 15 * r);
+  }
+}
+/** Pauses, and goes to the next drawing of either attack. */
+function stepMotion(d: 1 | -1) {
+  paused = true;
+  const times = duel
+    .flatMap((s) => {
+      if (hitting() && !cinema()) return s.clip.drawings.map((x) => s.start + x.at);
+      const hold = hitting() ? 0 : (s.feel?.hold ?? 0) / 12;
+      const attack = s.clip.drawings.filter((x) => hitting() || x.phase !== 'hold').map((x) => x.at - (x.phase === 'recover' ? hold : 0));
+      return [...attack, ...reacting().drawings.map((x) => x.at + s.clip.hit - reacting().hit)].filter((t) => t >= 0).map((t) => s.start + t);
+    })
+    .sort((a, b) => a - b);
+  clock = (d > 0 ? times.find((x) => x > clock + 1e-4) : times.findLast((x) => x < clock - 1e-4)) ?? (d > 0 ? times[0] : times[times.length - 1]);
+}
+function pressMotion(code: string) {
+  if (code === 'KeyQ') cycle(-1);
+  if (code === 'KeyE') cycle(1);
+  if (code === 'Tab') set('subject', state.subject === 'club' ? 'bite' : 'club');
+  if (code === 'Digit1') set('speed', '1');
+  if (code === 'Digit2') set('speed', '0.5');
+  if (code === 'Digit3') set('speed', '0.2');
+  if (code === 'KeyG') set('order', state.order === 'turns' ? 'both' : 'turns');
+  if (code === 'KeyF') [clock, paused] = [0, false];
+  if (code === 'KeyP') paused = !paused;
+  if (code === 'ArrowRight') stepMotion(1);
+  if (code === 'ArrowLeft') stepMotion(-1);
+  if (code === 'KeyR') set('dir', String(norm(dirNow() + 45)));
+  if (code === 'KeyT') set('tween', state.tween === 'on' ? 'off' : 'on');
+  if (code === 'KeyO') set('overlap', turnTo(['0', '1', '2.2'], state.overlap));
+  if (code === 'KeyX') set('stretch', turnTo(['0', '1', '2'], state.stretch));
+  if (code === 'KeyL') set('hold', turnTo(['0', '2', '4', '6'], state.hold));
+  if (code === 'KeyN') set('rate', turnTo<Feel['rate']>(['12', 'strike', '24'], state.rate));
+  if (code === 'KeyB') set('fx', turnTo<'off' | 'small' | 'big'>(['off', 'small', 'big'], state.fx));
+  if (code === 'KeyM') set('hits', turnTo<Result>(['roll', 'hit', 'crit', 'miss', 'close'], state.hits));
+  if (code === 'KeyZ') set('zoom', state.zoom === 'game' ? 'close' : 'game');
+  if (code === 'KeyV') set('cinema', cinema() ? 'off' : 'on');
+  if (code === 'KeyH') menu();
+  labelButtons(); // pause and the frame steps do not refresh the page
+}
+const menu = () => $('panel').classList.toggle('open', !document.body.classList.toggle('clean'));
+// The touch buttons of this scene: the key, and the two lines on the button.
+const tap = (code: string) => () => pressMotion(code);
+const force = (v: Result, text: [string, string]): [() => void, () => [string, string], () => boolean] => [() => ((die = d20()), set('hits', v)), () => text, () => state.hits === v]; // plays from the start
+const TOUCH: [press: () => void, text: () => [string, string], on?: () => boolean][] = [
+  force('roll', ['Roll', 'd20']),
+  force('hit', ['Force', 'hit']),
+  force('crit', ['Force', 'nat. 20']),
+  force('miss', ['Force', 'miss']),
+  force('close', ['Force', 'close']),
+  [() => set('solo', 'now'), () => ['Before', 'old'], () => state.solo === 'now' && !cinema()],
+  [() => (set('version', 'B'), set('solo', 'new')), () => ['New', 'cartoon'], () => state.solo === 'new' && !cinema()], // B is chosen. A and C are still in the menu.
+  [tap('KeyV'), () => ['Cinema', cinema() ? 'on' : 'off'], cinema],
+  [() => set('solo', single() ? '' : 'new'), () => ['Compare', 'old+new'], () => !single()],
+  [tap('KeyF'), () => ['Again', 'replay']],
+  [tap('ArrowLeft'), () => ['Back', '\u2190 1']],
+  [tap('KeyP'), () => (paused ? ['Play', '\u25b6\ufe0e'] : ['Pause', 'II'])],
+  [tap('ArrowRight'), () => ['Next', '1 \u2192']],
+  [() => pressMotion({ '1': 'Digit2', '0.5': 'Digit3' }[state.speed as string] ?? 'Digit1'), () => ['Speed', { '1': 'normal', '0.5': 'half' }[state.speed as string] ?? 'slow']],
+  [tap('Tab'), () => ['Attack', state.subject]],
+  [tap('KeyL'), () => ['Hold', state.hold === '0' ? 'off' : state.hold]],
+  [tap('KeyB'), () => ['Effects', state.fx]],
+  [tap('KeyR'), () => ['Turn', `${dirNow()}\u00b0`]],
+  [tap('KeyH'), () => ['Menu', 'more']], // wide, see dinos.html
+];
+$('duel').append(
+  ...TOUCH.map(([act]) => {
+    const b = document.createElement('button');
+    b.onclick = () => (act(), b.blur());
+    return b;
+  }),
+);
+function labelButtons() {
+  TOUCH.forEach(([, text, on], i) => {
+    const b = $('duel').children[i] as HTMLButtonElement;
+    b.textContent = text().join('\n');
+    b.className = on?.() ? 'on' : '';
+  });
+}
+
 // How far the nearest foot is drawn below the ground point of the Dino, in units.
 const feetBelow = (d: Dino) => (Math.max(...Object.values(d.skeleton.legs).map((l) => Math.hypot(...l.foot))) + 10) * d.scale * 0.47;
 
@@ -391,11 +948,19 @@ function drawnYaw(a: Actor): number {
   return best;
 }
 
+/** The red ground area. It fills from 0 to 1 until the hit. */
+function showZone(a: Actor, fill: number) {
+  a.zone!.visible = fill > 0 && (state.warn === 'zone' || state.warn === 'both');
+  a.zone!.position.set(a.x, 0.03, a.z);
+  a.zone!.rotation.y = -THREE.MathUtils.degToRad(a.heading);
+  const [, rx, rz] = a.dino!.zone!.map((v) => (v * a.dino!.scale) / U);
+  a.zone!.children[1].scale.set(rx * fill || 0.001, 1, rz * fill || 0.001);
+}
 function show(a: Actor, p: Sprite) {
   if (p.key === a.shown) return;
   a.shown = p.key;
   a.sprite = p;
-  const size = `${p.w}x${p.h}`;
+  const size = `${p.w}x${p.h}x${p.frame?.y0}`;
   if (a.size !== size) {
     a.size = size;
     if (p.frame) {
@@ -436,7 +1001,21 @@ function showDino(a: Actor, name: DinoAnim, t: number): 1 | -1 {
 // ---------- UI ----------
 
 const allRows: [string, keyof typeof state, [string, string][]][] = [
-  ['Scene (C)', 'cast', [['speech', 'Speech'], ['faces', 'Faces'], ['sheet', 'All expressions'], ['all', 'All 3D'], ['flat', 'All 2D'], ['heroes', 'Heroes 2D + 3D'], ['guests', 'Heroes + Guests']]],
+  ['Scene (C)', 'cast', [['motion', 'Attacks'], ['speech', 'Speech'], ['faces', 'Faces'], ['sheet', 'All expressions'], ['all', 'All 3D'], ['flat', 'All 2D'], ['heroes', 'Heroes 2D + 3D'], ['guests', 'Heroes + Guests']]],
+  ['Attack (Tab)', 'subject', [['club', 'Hero: club'], ['bite', 'Boss Dino: bite']]],
+  ['New version (Q / E)', 'version', Object.entries(VERSIONS).map(([k, v]) => [k, `${k}: ${v}`])],
+  ['Show', 'solo', [['', 'Before and new'], ['now', 'Only before'], ['new', 'Only new']]],
+  ['Direction (R)', 'dir', ['0', '45', '90', '135', '180', '225', '270', '315'].map((d) => [d, d])],
+  ['Speed (1 2 3)', 'speed', [['1', 'Normal'], ['0.5', 'Half'], ['0.2', 'Slow']]],
+  ['Play (G)', 'order', [['turns', 'One after the other'], ['both', 'Both together']]],
+  ['Frames in between (T)', 'tween', [['on', 'On'], ['off', 'Off']]],
+  ['Soft parts follow (O)', 'overlap', [['0', 'Off'], ['1', 'Normal'], ['2.2', 'Strong']]],
+  ['Stretch (X)', 'stretch', [['0', 'Off'], ['1', 'Small'], ['2', 'Big']]],
+  ['Hit holds (L)', 'hold', [['0', 'Off'], ['2', '2 frames'], ['4', '4 frames'], ['6', '6 frames']]],
+  ['Frames per second (N)', 'rate', [['12', '12'], ['strike', '24 in the strike'], ['24', '24']]],
+  ['Effects (B)', 'fx', [['off', 'Off'], ['small', 'Small'], ['big', 'Big']]],
+  ['Result (M)', 'hits', [['roll', 'Roll a d20'], ['hit', 'Hit'], ['crit', 'Natural 20'], ['miss', 'Miss'], ['close', 'Close miss']]],
+  ['Cinema (V)', 'cinema', [['on', 'On'], ['off', 'Off']]],
   ['Face style (Q / E)', 'style', Object.entries(STYLES).map(([k, v]) => [k, `${k}: ${v}`])],
   ['Expression (N)', 'expr', EXPRS.map((k) => [k, EXPR[k].name])],
   ['Speech (M)', 'talk', [['off', 'Off'], ['loop', 'Open and close'], ['shapes', 'Mouth shapes']]],
@@ -460,10 +1039,19 @@ const allRows: [string, keyof typeof state, [string, string][]][] = [
 ];
 const FACE_ROWS = ['style', 'expr', 'talk', 'blink'];
 const SPEECH_ROWS = ['form', 'moment', 'shout', 'cam', 'letters', 'names', 'font', 'size'];
-const rowsNow = () => allRows.filter(([, k]) => (state.cast === 'sheet' ? ['cast', 'style', 'talk'].includes(k) : state.cast === 'faces' ? ['cast', 'anim', 'turn', 'zoom', ...FACE_ROWS].includes(k) : speaking() ? ['cast', ...SPEECH_ROWS].includes(k) : ![...FACE_ROWS, ...SPEECH_ROWS].includes(k)));
+const MOTION_ROWS = ['subject', 'version', 'solo', 'dir', 'speed', 'order', 'tween', 'overlap', 'stretch', 'hold', 'rate', 'fx', 'hits', 'cinema'];
+const rowsNow = () => allRows.filter(([, k]) => (motion() ? ['cast', 'zoom', ...MOTION_ROWS].includes(k) : MOTION_ROWS.includes(k) ? false : state.cast === 'sheet' ? ['cast', 'style', 'talk'].includes(k) : state.cast === 'faces' ? ['cast', 'anim', 'turn', 'zoom', ...FACE_ROWS].includes(k) : speaking() ? ['cast', ...SPEECH_ROWS].includes(k) : ![...FACE_ROWS, ...SPEECH_ROWS].includes(k)));
 function set(k: string, v: string) {
   const from = state.cast;
   (state as any)[k] = v;
+  if (k === 'version') Object.assign(state, preset(v as Version)); // each version brings its own settings
+  if (k === 'subject') state.dir = '';
+  if (k === 'solo') state.cinema = 'off';
+  if (k === 'version' && state.solo === 'now') state.solo = 'new';
+  if (motion() && k !== 'cast' && k !== 'speed' && k !== 'zoom') {
+    if (k !== 'fx') [clock, paused] = [0, false];
+    build(false);
+  }
   if (k === 'look' || k === 'boss' || k === 'views') build();
   if (k === 'cast' && v !== from) build([v, from].every((x) => x === 'all' || x === 'flat')); // 2D and 3D swap in place
   if (k === 'anim') for (const a of actors) a.clock = 0;
@@ -494,16 +1082,22 @@ function refresh() {
   $('names').style.display = state.cast === 'sheet' ? '' : 'none';
   for (const m of rocks) m.visible = state.cast !== 'sheet';
   document.body.classList.toggle('speech', speaking());
-  $('talk').style.display = speaking() ? '' : 'none';
-  $('label').textContent = speaking() ? `${state.form} (${FORMS[state.form]})` : withFaces() ? `${state.style} (${STYLES[state.style]})` : state.cast === 'guests' ? FACES[state.face] : state.cast === 'flat' ? VIEWS[state.views] : `${state.variant} (${VARIANTS[state.variant]})`;
+  if (motion() !== document.body.classList.contains('motion')) document.body.classList.toggle('clean', motion()), $('panel').classList.remove('open'); // the panels would cover the Boss Dino
+  document.body.classList.toggle('motion', motion());
+  $('talk').style.display = speaking() || motion() ? '' : 'none';
+  labelButtons();
+  if (flat) sizeFlat(); // each attack needs another size on a phone
+  $('label').textContent = motion() ? `${state.version} (${VERSIONS[state.version]})${innerWidth < innerHeight ? '' : '\n' + settings()}` : speaking() ? `${state.form} (${FORMS[state.form]})` : withFaces() ? `${state.style} (${STYLES[state.style]})` : state.cast === 'guests' ? FACES[state.face] : state.cast === 'flat' ? VIEWS[state.views] : `${state.variant} (${VARIANTS[state.variant]})`;
 }
+const settings = () => `soft parts ${{ '0': 'off', '1': 'normal' }[state.overlap] ?? 'strong'} · stretch ${{ '0': 'off', '1': 'small' }[state.stretch] ?? 'big'} · hold ${state.hold} · ${state.tween === 'off' ? 'no frames in between' : state.rate === 'strike' ? '12 + 24 fps' : state.rate + ' fps'} · effects ${state.fx} · ${state.hits}${cinema() ? ' · cinema' : ''}`;
 const VIEWS = { '4': '2D: 4 directions, mirrored', '8': '2D + 3D: 8 directions, no mirror', '2': '2D: 2 directions, front only' };
 const FACES: Record<Face, string> = { wrap: 'Side view: before', cheat: 'Side view: head turned to the camera', side: 'Side view: own drawing' };
 const FACE_KEYS: Face[] = ['wrap', 'cheat', 'side'];
 const turnTo = <T,>(list: T[], now: T, d = 1): T => list[(list.indexOf(now) + d + list.length) % list.length];
-const cycle = (d: number) => speaking() ? set('form', turnTo(Object.keys(FORMS) as Form[], state.form, d)) : withFaces() ? set('style', turnTo(Object.keys(STYLES) as Style[], state.style, d)) : state.cast === 'guests' ? set('face', FACE_KEYS[(FACE_KEYS.indexOf(state.face) + d + 3) % 3]) : state.cast === 'flat' ? set('views', '482'[('482'.indexOf(state.views) + d + 3) % 3]) : set('variant', 'ABC'[('ABC'.indexOf(state.variant) + d + 3) % 3]);
+const cycle = (d: number) => motion() ? set('version', turnTo(Object.keys(VERSIONS) as Version[], state.version, d)) : speaking() ? set('form', turnTo(Object.keys(FORMS) as Form[], state.form, d)) : withFaces() ? set('style', turnTo(Object.keys(STYLES) as Style[], state.style, d)) : state.cast === 'guests' ? set('face', FACE_KEYS[(FACE_KEYS.indexOf(state.face) + d + 3) % 3]) : state.cast === 'flat' ? set('views', '482'[('482'.indexOf(state.views) + d + 3) % 3]) : set('variant', 'ABC'[('ABC'.indexOf(state.variant) + d + 3) % 3]);
 $('prev').onclick = () => cycle(-1);
 $('next').onclick = () => cycle(1);
+$('more').onclick = () => (menu(), $('more').blur());
 
 let verdictUntil = 0;
 function verdict(text: string, color: string) {
@@ -521,9 +1115,11 @@ function dodge() {
   if (!a.dino || a.dino.body === 'hero') return verdict('Select a Dino first (Next / Tab)', '#e8e2d4');
   if (!(a.attacking || state.anim === 'attack')) return verdict('Start an attack first (Attack / F)', '#e8e2d4');
   const { sec, hit, warn } = attackOf(a);
-  const early = hit - sec;
+  judge(hit - sec, sec > warn);
+}
+function judge(early: number, warned: boolean) {
   if (early >= 0 && early <= DODGE) verdict('DODGE!', '#9cf07c');
-  else if (early > DODGE && sec > warn) verdict(`Too early (${(early - DODGE).toFixed(2)} s)`, '#ffc050');
+  else if (early > DODGE && warned) verdict(`Too early (${(early - DODGE).toFixed(2)} s)`, '#ffc050');
   else if (early < 0 && early > -0.5) verdict(`Too late (${(-early).toFixed(2)} s)`, '#ff7050');
 }
 
@@ -544,6 +1140,7 @@ function pressSpeech(code: string) {
 }
 function press(code: string, shift = false) {
   if (speaking() && !['KeyQ', 'KeyE', 'KeyC'].includes(code)) return pressSpeech(code);
+  if (motion() && code !== 'KeyC') return pressMotion(code);
   if (code === 'KeyQ') cycle(-1);
   if (code === 'KeyE') cycle(1);
   if (code === 'Digit1') set('anim', 'idle');
@@ -552,7 +1149,7 @@ function press(code: string, shift = false) {
   if (code === 'KeyV') set('cones', state.cones === 'on' ? 'off' : 'on');
   if (code === 'KeyT') set('turn', state.turn === 'on' ? 'off' : 'on');
   if (code === 'KeyZ') set('zoom', state.zoom === 'game' ? 'close' : 'game');
-  if (code === 'KeyC') set('cast', { all: 'flat', flat: 'heroes', heroes: 'guests', guests: 'faces', faces: 'sheet', sheet: 'speech', speech: 'all' }[state.cast]);
+  if (code === 'KeyC') set('cast', { all: 'flat', flat: 'heroes', heroes: 'guests', guests: 'faces', faces: 'sheet', sheet: 'speech', speech: 'motion', motion: 'all' }[state.cast]);
   if (code === 'KeyN' && state.cast === 'faces') set('expr', turnTo(EXPRS, state.expr, shift ? -1 : 1));
   if (code === 'KeyM' && withFaces()) set('talk', turnTo<MouthMode>(['off', 'loop', 'shapes'], state.talk));
   if (code === 'KeyB' && withFaces()) set('blink', state.blink === 'on' ? 'off' : 'on');
@@ -576,7 +1173,7 @@ function press(code: string, shift = false) {
 }
 addEventListener('keydown', (e) => {
   keys.add(e.code);
-  if (['Space', 'Tab', 'ArrowUp', 'ArrowDown'].includes(e.code)) e.preventDefault();
+  if (['Space', 'Tab', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.code)) e.preventDefault();
   if (!e.repeat) press(e.code, e.shiftKey);
 });
 // Touch: buttons for the keys, and hold a finger on the scene to walk in that direction.
@@ -599,10 +1196,13 @@ addEventListener('pointermove', (e) => finger.some(Boolean) && steer(e));
 for (const n of ['pointerup', 'pointercancel']) addEventListener(n, () => (finger = [0, 0]));
 addEventListener('keyup', (e) => keys.delete(e.code));
 addEventListener('blur', () => keys.clear());
+let wasUpright = upright();
 addEventListener('resize', () => {
   if (flat) sizeFlat();
   else renderer.setSize(innerWidth, innerHeight);
   camera.aspect = innerWidth / innerHeight;
+  if (motion() && wasUpright !== upright()) build(false); // the pairs stand below each other, or side by side
+  wasUpright = upright();
 });
 
 // ---------- Loop ----------
@@ -640,9 +1240,11 @@ function frame() {
     gamepad();
     tickSpeech(dt);
   }
-  const dirs: number[] = [];
+  const dirs: number[] = actors.map(() => 1);
+  const shake = motion() ? tickMotion(dt) : 0;
+  if (!motion()) dirs.length = 0;
 
-  actors.forEach((a, i) => {
+  if (!motion()) actors.forEach((a, i) => {
     const marching = speaking() && state.moment === 'walk';
     const moving = marching || (i === active && (dx !== 0 || dz !== 0));
     if (moving !== a.moving) a.clock = 0;
@@ -707,11 +1309,7 @@ function frame() {
         dirs.push(showDino(a, name, (a.clock / anim3(a.dino, name).dur) % 1));
       }
       if (a.zone && a.cone && a.dino.zone) {
-        a.zone.visible = zone > 0 && (state.warn === 'zone' || state.warn === 'both');
-        a.zone.position.set(a.x, 0.03, a.z);
-        a.zone.rotation.y = -THREE.MathUtils.degToRad(a.heading);
-        const [, rx, rz] = a.dino.zone.map((v) => (v * a.dino!.scale) / U);
-        a.zone.children[1].scale.set(rx * zone || 0.001, 1, rz * zone || 0.001);
+        showZone(a, zone);
         a.cone.visible = state.cones === 'on' && !fight && !speaking();
         a.cone.position.set(a.x, 0.02, a.z);
         a.cone.rotation.y = -THREE.MathUtils.degToRad(a.heading);
@@ -737,9 +1335,13 @@ function frame() {
   const byHeight = Math.max(state.zoom === 'game' ? 1 : 2, Math.round(H / 48 / (state.zoom === 'game' ? 11 : 5.6)));
   const near = speaking() && state.cam === 'closer' && !!talk.line && state.moment !== 'walk';
   const goalH = H / 48 / (narrow ? Math.max(1, Math.min(byHeight, Math.floor(surface.width / 48 / (state.zoom === 'game' ? 7 : 3.5)))) : byHeight + (near ? 1 : 0));
-  viewNow += (goalH - viewNow) * (speaking() && viewNow ? 1 - Math.exp(-dt * 7) : 1);
-  if (Math.abs(goalH - viewNow) < 0.03) viewNow = goalH;
-  const viewH = viewNow;
+  viewNow += ((motion() && touch.matches ? H / 48 / Math.max(1, Math.floor(surface.width / innerWidth / 48 / unitsPerPixel() + 0.02)) : goalH) - viewNow) * (speaking() && viewNow ? 1 - Math.exp(-dt * 7) : 1);
+  if (!motion() && Math.abs(goalH - viewNow) < 0.03) viewNow = goalH;
+  const scenic = motion() && cinema() ? shot() : null;
+  const orbit = THREE.MathUtils.degToRad(scenic?.turn ?? 0);
+  wideFloor.visible = !(floor.visible = !scenic);
+  if (!scenic) camTurn = 0;
+  const viewH = !scenic ? viewNow : touch.matches ? viewNow / scenic.zoom : state.subject === 'bite' ? (unitsPerPixel() * innerHeight) / scenic.zoom : viewNow / scenic.zoom / 1.5;
   const dist = viewH / 2 / Math.tan(THREE.MathUtils.degToRad(FOV) / 2);
   const cur = actors[active];
   const tall = cur.dino?.id === 'boss' ? 1.9 : 0.8;
@@ -749,18 +1351,30 @@ function frame() {
     const room = near ? (state.form === 'A' ? -0.3 : 1.1) : 0;
     const goal = new THREE.Vector3(narrow ? cur.x : state.moment === 'walk' ? THREE.MathUtils.clamp(mid, -2, 2) : near && state.moment === 'edge' ? cur.x : 0, 0.8, near && state.moment === 'edge' ? cur.z + room - 0.6 : room);
     target.lerp(goal, 1 - Math.exp(-dt * 5));
+  } else if (motion()) {
+    const near2 = duel[duel.length - 1].attacker; // close-up of the Boss Dino: only the new version
+    const goal = state.zoom === 'close' && !alone() && (state.subject === 'bite' || touch.matches) ? new THREE.Vector3(near2.x + 1, 1.4, near2.z - 0.6) : (scenic?.at ?? new THREE.Vector3(0, 0.8, 0));
+    const die = scenic && state.subject === 'bite' ? 0.15 * (room()[1] - room()[0]) : 0; // the Boss Dino is so tall that the middle of the room is too high for it
+    const down = touch.matches || scenic ? (((innerHeight - room()[0] - room()[1]) / 2 - die) / innerHeight) * (viewH / SIN) : 0; // to the middle of the room
+    goal.x += down * Math.sin(orbit);
+    goal.z += down * Math.cos(orbit);
+    target.lerp(goal, scenic ? 1 : 1 - Math.exp(-dt * 8));
   } else target.lerp(new THREE.Vector3(state.zoom === 'game' && !narrow ? (state.cast === 'sheet' ? 0 : cur.x * 0.15) : cur.x, state.zoom === 'game' ? 0.8 : tall, state.zoom === 'game' ? (state.cast === 'sheet' ? -0.7 : 0) : cur.z - 0.5), 1 - Math.exp(-dt * 5));
-  camera.position.set(target.x, target.y + Math.sin(PITCH) * dist, target.z + Math.cos(PITCH) * dist);
+  camera.position.set(target.x + Math.sin(orbit) * Math.cos(PITCH) * dist, target.y + Math.sin(PITCH) * dist, target.z + Math.cos(orbit) * Math.cos(PITCH) * dist);
   camera.lookAt(target);
+  camera.position.y += shake;
   camera.near = dist * 0.3;
   camera.far = dist + 40;
   camera.updateProjectionMatrix();
   camera.updateMatrixWorld();
-  actors.forEach((a, i) => fitToPixels(a.mesh, dirs[i], dist, viewH / H, a.dino ? (feetBelow(a.dino) / U) * (COS / SIN) : 0));
-  focus.value = dist - (state.zoom === 'game' ? 0 : 0.5);
+  actors.forEach((a, i) => fitToPixels(a.mesh, dirs[i], dist, viewH / H, ((a.push ?? (a.dino ? feetBelow(a.dino) : 0)) / U) * (COS / SIN)));
+  // In a scene the camera looks at a point in the air. The two characters must be sharp, not that point.
+  sharp.value = scenic ? 18 : 8;
+  focus.value = scenic ? spot.copy(duel[0].attacker.mesh.position).add(duel[0].target.mesh.position).multiplyScalar(0.5).sub(camera.position).dot(camera.getWorldDirection(new THREE.Vector3())) : dist - (state.zoom === 'game' ? 0 : 0.5);
   if (flat) drawFlat(H / viewH);
   else pipeline.render();
   if (speaking()) drawSpeech(H / viewH);
+  if (motion()) drawTimeline(), drawDie();
   if (state.cast === 'sheet') EXPRS.forEach((_, col) => {
     const a = actors[col * 4 + 3];
     const [x, y] = toScreen(a.x, 0, a.z);
@@ -770,7 +1384,12 @@ function frame() {
   const d = cur.dino;
   const each = (ms: number, n: number) => (n ? (ms / n).toFixed(1) : '-');
   const drawn = `drawn: ${faceStats.bodies} bodies (${each(faceStats.bodyMs, faceStats.bodies)} ms each), ${faceStats.patches} faces (${each(faceStats.patchMs, faceStats.patches)} ms each)`;
-  if (speaking())
+  if (motion())
+    $('hud').textContent =
+      `PROTOTYPE - throwaway (JK-25)\n${fps.toFixed(0)} fps · ${backend}${paused ? ' · paused' : ''}\n\n` +
+      `Tab     Hero or Boss Dino\nQ / E   new version\n1 2 3   normal, half, slow\nP       pause\n← →     one drawing\nF       from the start\nG       in turns, or together\nR       turn 45°\nZ       close-up\n\n` +
+      `T       frames in between\nO       soft parts follow\nX       stretch\nL       hit holds\nN       frames per second\nB       effects\nM       result of the roll\nV       cinema\nH       show or hide this\nC       scene`;
+  else if (speaking())
     $('hud').textContent =
       `PROTOTYPE - throwaway (JK-23)\n${fps.toFixed(0)} fps · ${backend}\n\n${talk.line ? `line ${talk.i + 1} of ${talk.lines.length}, page ${talk.page + 1} of ${talk.pages}` : state.moment === 'shout' ? `the Encounter runs alone${talk.shout ? `: ${talk.shout.text}` : ''}` : 'no speech. Space: start again'}\n\n` +
       `Space   all letters, then continue\n↑ ↓     select an answer\nEsc     skip the dialogue\nQ / E   form\n1 2 3 4 situation\nWASD    move the speaker\nX Z L   shout, camera, letters\nN P G   name, font, text size\nH       hide these panels\nC       scene\n(mouse and gamepad also work)`;
@@ -802,13 +1421,14 @@ const toImage = (key: string, data: Uint8Array, w: number, h: number) => {
     const px = new ImageData(w, h);
     for (let y = 0; y < h; y++) px.data.set(data.subarray(y * w * 4, (y + 1) * w * 4), (h - 1 - y) * w * 4);
     c.getContext('2d')!.putImageData(px, 0, 0);
-    if (images.size > 1500) images.clear();
+    if (images.size > 1500) for (const k of [...images.keys()]) if (!k.startsWith('m|')) images.delete(k); // the attacks have only this copy
     images.set(key, c);
   }
   return c;
 };
 function sizeFlat() {
-  const r = Math.min(devicePixelRatio, 2);
+  let r = Math.min(devicePixelRatio, 2);
+  if (motion() && touch.matches) r = 48 * unitsPerPixel() * Math.ceil(1.8 / 48 / unitsPerPixel()); // a sprite pixel is a whole number of canvas pixels
   [surface.width, surface.height] = [Math.round(innerWidth * r), Math.round(innerHeight * r)];
 }
 const spot = new THREE.Vector3();
@@ -816,6 +1436,8 @@ const toScreen = (x: number, y: number, z: number): [number, number] => {
   spot.set(x, y, z).project(camera);
   return [((spot.x + 1) / 2) * surface.width, ((1 - spot.y) / 2) * surface.height];
 };
+const turnedFloor = document.createElement('canvas').getContext('2d')!;
+let tiles: CanvasPattern | null = null;
 function drawFlat(perUnit: number) {
   const c = flat!;
   const { width: W, height: H } = surface;
@@ -829,7 +1451,30 @@ function drawFlat(perUnit: number) {
     const t = -camera.position.y / spot.y;
     return [camera.position.x + spot.x * t, camera.position.z + spot.z * t];
   };
-  for (let y = 0; y < H; y += 4) {
+  if (wideFloor.visible) {
+    // Turn the floor first, on its own canvas around the target. Then each row of it is one strip of the screen again.
+    const TURNED = upright() ? 36 : 48; // world units. A wide screen shows more ground.
+    const S = 16 * TURNED; // pixels. The texture has 16 for each world unit.
+    if (turnedFloor.canvas.width !== S) turnedFloor.canvas.width = turnedFloor.canvas.height = S;
+    const [cs, sn] = [Math.cos(THREE.MathUtils.degToRad(camTurn)), Math.sin(THREE.MathUtils.degToRad(camTurn))];
+    const g = turnedFloor;
+    if (!tiles) {
+      const m = Object.assign(document.createElement('canvas'), { width: 768, height: 512 });
+      const mc = m.getContext('2d')!;
+      for (const [fx, fy] of [[1, 1], [-1, 1], [1, -1], [-1, -1]]) mc.setTransform(fx, 0, 0, fy, fx < 0 ? 768 : 0, fy < 0 ? 512 : 0), mc.drawImage(tex, 0, 0);
+      tiles = g.createPattern(m, 'repeat')!;
+    }
+    const [ox, oz] = [-12 - target.x, -8 - target.z];
+    g.imageSmoothingEnabled = false;
+    g.setTransform(1, 0, 0, 1, 0, 0);
+    tiles.setTransform(new DOMMatrix([cs, sn, -sn, cs, (ox * cs - oz * sn + TURNED / 2) * 16, (ox * sn + oz * cs + TURNED / 2) * 16]));
+    g.fillStyle = tiles;
+    g.fillRect(0, 0, S, S);
+    for (let y = 0; y < H; y += 4) {
+      const [a, b] = [ground(0, y + 2), ground(W, y + 2)].map(([x, z]) => [(x - target.x) * cs - (z - target.z) * sn, (x - target.x) * sn + (z - target.z) * cs]);
+      c.drawImage(g.canvas, (a[0] + TURNED / 2) * 16, Math.floor((a[1] + TURNED / 2) * 16), (b[0] - a[0]) * 16, 1, 0, y, W, 4);
+    }
+  } else for (let y = 0; y < H; y += 4) {
     const [x0, z] = ground(0, y + 2);
     const [x1] = ground(W, y + 2);
     if (z > -8 && z < 8) c.drawImage(tex, ((x0 + 12) / 24) * 384, Math.floor(((z + 8) / 16) * 256), ((x1 - x0) / 24) * 384, 1, 0, y, W, 4);
@@ -852,12 +1497,14 @@ function drawFlat(perUnit: number) {
       return [x + u * Math.cos(turn) - v * Math.sin(turn), z + u * Math.sin(turn) + v * Math.cos(turn)];
     });
   for (const a of actors) {
+    if (!a.proxy.visible) continue; // an effect has no shadow
     const turn = THREE.MathUtils.degToRad(a.heading);
     const long = a.dino ? feetBelow(a.dino) / 22 : 0.9;
-    area(arc(a.x + 0.1, a.z - 0.1, long, long * 0.7, turn), 'rgba(0, 0, 0, 0.35)');
+    area(arc(a.proxy.position.x + 0.1, a.proxy.position.z - 0.1, long, long * 0.7, turn), 'rgba(0, 0, 0, 0.35)');
     if (a.cone?.visible) area([[a.x, a.z], ...arc(a.x, a.z, a.dino!.id === 'boss' ? 5.5 : 3.6, a.dino!.id === 'boss' ? 5.5 : 3.6, turn, -CONE / 2, CONE / 2)], 'rgba(255, 208, 96, 0.22)');
     if (a.zone?.visible) {
-      const [d, rx, rz] = a.dino!.zone!.map((v) => (v * a.dino!.scale) / U);
+      const [, rx, rz] = a.dino!.zone!.map((v) => (v * a.dino!.scale) / U);
+      const d = a.zone.children[1].position.x;
       const k = a.zone.children[1].scale.x / rx;
       const [x, z] = [a.x + Math.cos(turn) * d, a.z + Math.sin(turn) * d];
       area(arc(x, z, rx, rz, turn), 'rgba(255, 48, 24, 0.1)', '#ff5030');
@@ -865,8 +1512,8 @@ function drawFlat(perUnit: number) {
     }
   }
   const t = (perUnit * 2) / RES; // screen pixels per sprite pixel
-  for (const a of [...actors].sort((p, q2) => p.z - q2.z)) {
-    if (!a.sprite) continue;
+  for (const a of [...actors].sort((p, q2) => nearer(p) + (p.push ?? 0) / U + (p.proxy.visible ? 0 : 9) - nearer(q2) - (q2.push ?? 0) / U - (q2.proxy.visible ? 0 : 9))) {
+    if (!a.sprite || !a.mesh.visible) continue;
     const [x, y] = toScreen(a.mesh.position.x, a.mesh.position.y, a.mesh.position.z);
     const k = RES / 100;
     c.save();

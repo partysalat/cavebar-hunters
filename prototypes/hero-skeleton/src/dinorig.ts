@@ -35,7 +35,7 @@ export interface Skeleton {
 }
 
 // A pose is a sparse list of numbers: "<bone>.p" pitch, ".w" sideways turn, ".q" roll, ".s" size change,
-// "<leg>.x/.y/.z" foot offset, "<arm>.x/.y/.z" hand from the shoulder (z = outward), "<arm>.p/.w/.q" weapon angles, "hips.x/.y" body offset. Also "turn" (degrees) and "move" (units forward on the ground).
+// "<leg>.x/.y/.z" foot offset, "<arm>.x/.y/.z" hand from the shoulder (z = outward), "<arm>.p/.w/.q" weapon angles, "hips.x/.y" body offset. "<bone>.x/.y" offset from the parent. Also "flip" (the whole body, degrees), "turn" (degrees) and "move" (units forward on the ground).
 export type Pose = Record<string, number>;
 
 export interface Bone3 {
@@ -68,7 +68,7 @@ export function solve3(sk: Skeleton, p: Pose): Bones3 {
   for (const [n, d] of Object.entries(sk.bones)) {
     const par = d.parent ? b[d.parent] : { o: [0, 0, 0] as V3, m: I, s: 1 };
     const s = (d.s ?? 1) * (1 + g(n + '.s'));
-    const o = pt(par, d.at);
+    const o = pt(par, d.parent ? [d.at[0] + g(n + '.x'), d.at[1] + g(n + '.y'), d.at[2]] : d.at); // an offset stretches the body between two bones (JK-25)
     if (!d.parent) {
       o[0] += g(n + '.x') * sk.unit;
       o[1] += g(n + '.y') * sk.unit;
@@ -91,6 +91,13 @@ export function solve3(sk: Skeleton, p: Pose): Bones3 {
     const fl = Math.hypot(...f) || 1;
     const at = (o: V3): Bone3 => ({ o, m: I, s: 1 });
     Object.assign(b, { [n + '.hip']: at(hip), [n + '.knee']: at(add(add(hip, ha, k), f, d < l1 + l2 ? h / fl : 0)), [n + '.ankle']: at(ankle), [n + '.foot']: foot });
+  }
+  if (p.flip) {
+    // JK-25: the whole body turns over, for a tumble in the air. Positive = backwards.
+    const h = sk.bones.hips.at[1];
+    const [c, s] = [Math.cos(rad(p.flip)), Math.sin(rad(p.flip))];
+    const over = ([x, y, z]: V3): V3 => [x * c - y * s, x * s + y * c, z];
+    for (const q of Object.values(b)) [q.o, q.m] = [add(over([q.o[0], q.o[1] - h, q.o[2]]), [0, h, 0]), q.m.map(over) as Bone3['m']];
   }
   for (const [n, a] of Object.entries(sk.arms ?? {})) {
     const root = b.hips;

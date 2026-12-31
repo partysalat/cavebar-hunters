@@ -11,9 +11,9 @@ export interface Anim {
   keys: Key[];
 }
 
-const REST: Pose = { hip: [0, 0], torso: 0, head: 0, main: [0, -17, 5], off: [0, -19, 5], weapon: [0, 24], footM: [0, 0], footO: [0, 0], cape: 0, squash: 1, draw: 0, grip: 0, twist: 0, smear: 0 };
+export const REST: Pose = { hip: [0, 0], torso: 0, head: 0, main: [0, -17, 5], off: [0, -19, 5], weapon: [0, 24], footM: [0, 0], footO: [0, 0], cape: 0, squash: 1, draw: 0, grip: 0, twist: 0, smear: 0, spin: 0, sx: 1, sy: 1, reach: 1, long: 1, hair: [0, 0, 0], beard: [0, 0, 0], fur: [0, 0, 0], cloth: [0, 0, 0] };
 // How each hold changes the rest pose. This is all that a new weapon type needs for idle and walk.
-const HOLD: Record<Hold, Partial<Pose>> = {
+export const HOLD: Record<Hold, Partial<Pose>> = {
   one: { main: [0, -11, 10], weapon: [0, 12] },
   two: { main: [0, -9, 12], weapon: [0, 4] },
   bow: { off: [4, -10, 8], weapon: [8, 0] },

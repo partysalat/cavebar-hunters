@@ -8,7 +8,7 @@
     <title>PROTOTYPE - Dino skeletons</title>
     <style>
       html, body { margin: 0; height: 100%; overflow: hidden; background: #050407; font: 13px/1.4 ui-monospace, Menlo, monospace; color: #e8e2d4; }
-      canvas { display: block; width: 100vw !important; height: 100vh !important; }
+      canvas { display: block; width: 100vw !important; height: 100vh !important; height: 100dvh !important; }
       #hud { position: fixed; top: 8px; left: 8px; padding: 8px 12px; background: rgba(0, 0, 0, 0.6); border-radius: 6px; white-space: pre; pointer-events: none; }
       #panel { position: fixed; top: 8px; right: 8px; padding: 8px 12px; background: rgba(0, 0, 0, 0.6); border-radius: 6px; display: grid; grid-template-columns: auto auto; gap: 6px 10px; align-items: center; }
       #panel button { font: inherit; color: inherit; background: rgba(255, 220, 160, 0.12); border: 0; border-radius: 4px; padding: 4px 9px; cursor: pointer; margin-right: 4px; }
@@ -23,18 +23,41 @@
       #talk { position: fixed; inset: 0; z-index: 1; pointer-events: none; }
       .speech #pill { left: 8px; bottom: 8px; transform: none; }
       .speech #label { min-width: 200px; }
+      .motion.clean :is(#hud, #panel:not(.open)) { display: none; }
+      .motion #label { white-space: pre; min-width: 560px; }
+      body:not(.motion) #more { display: none; }
       .speech.clean :is(#hud, #panel, #pill, #touch, #note) { display: none; }
+      .motion #dodge { bottom: 170px; }
       #note { position: fixed; top: 8px; left: 50%; transform: translateX(-50%); font-size: 11px; opacity: 0.75; text-align: center; pointer-events: none; }
-      #touch { display: none; position: fixed; bottom: 72px; left: 8px; right: 8px; justify-content: center; flex-wrap: wrap; gap: 6px; }
-      #touch button { font: inherit; color: inherit; background: rgba(20, 16, 12, 0.88); border: 1px solid rgba(255, 220, 160, 0.3); border-radius: 8px; padding: 11px 12px; }
+      #touch, #duel { display: none; position: fixed; bottom: 72px; left: 8px; right: 8px; justify-content: center; flex-wrap: wrap; gap: 6px; }
+      :is(#touch, #duel) button { font: inherit; color: inherit; background: rgba(20, 16, 12, 0.88); border: 1px solid rgba(255, 220, 160, 0.3); border-radius: 8px; padding: 11px 12px; }
+      #duel { bottom: 8px; z-index: 2; grid-template-columns: repeat(5, 1fr); }
+      #duel button { height: 40px; min-width: 0; padding: 0; font-size: 12px; line-height: 1.3; white-space: pre; overflow: hidden; touch-action: manipulation; user-select: none; -webkit-user-select: none; }
+      #duel button::first-line { font-size: 10px; color: #b9ae98; }
+      #duel button.on { background: #d89a3c; color: #1a1008; }
+      #duel button:last-child { grid-column: span 2; }
+      #duel button.on::first-line { color: #1a1008; }
       @media (max-width: 1100px), (pointer: coarse) {
         #hud { display: none; }
         #touch { display: flex; }
         #dodge { bottom: 180px; }
-        #label { min-width: 0; width: 220px; font-size: 12px; }
+        #label, .motion #label { min-width: 0; width: 220px; font-size: 12px; white-space: pre-line; }
         #panel { display: none; left: 8px; right: 8px; top: 30px; font-size: 12px; background: rgba(0, 0, 0, 0.85); }
         #panel.open { display: grid; }
         #panel button { padding: 7px 8px; margin: 2px; }
+        .motion :is(#touch, #pill) { display: none; }
+        .motion #duel { display: grid; }
+        .motion #dodge { bottom: 194px; width: 100%; text-align: center; }
+        .motion #note { top: 4px; width: 100%; }
+        .motion #panel { top: 8px; z-index: 2; max-height: calc(100dvh - 210px); overflow-y: auto; }
+      }
+      @media (max-width: 1100px) and (orientation: landscape), (pointer: coarse) and (orientation: landscape) {
+        #duel { grid-template-columns: repeat(10, 1fr); gap: 3px; }
+        #duel button { font-size: 10px; height: 34px; }
+        #duel button::first-line { font-size: 8.5px; }
+        .motion #dodge { bottom: 86px; }
+        .motion #note { top: 38px; }
+        .motion #panel { max-height: calc(100dvh - 102px); }
       }
     </style>
   </head>
@@ -55,10 +78,12 @@
       <button data-key="KeyC">Scene</button>
       <button data-key="menu">Menu</button>
     </div>
+    <div id="duel"></div>
     <div id="pill">
       <button id="prev" title="Previous variant (Q)">&larr;</button>
       <span id="label"></span>
       <button id="next" title="Next variant (E)">&rarr;</button>
+      <button id="more" title="Settings and keys (H)">&#9776;</button>
     </div>
     <div id="error"></div>
     <script type="module" src="/src/dinosmain.ts"></script>

@@ -1,6 +1,6 @@
 // PROTOTYPE - throwaway (JK-21). The Dinos as flat drawings in the style of the 2D Heroes: ink lines, muscle lines, two views.
 // The key poses are the same as in 3D. Only the joints come from there; every shape here is drawn for a flat view.
-import { project, pt, solve3, type Bones3, type V3 } from './dinorig.ts';
+import { project, pt, solve3, type Bones3, type Pose, type V3 } from './dinorig.ts';
 import { anim3, setup, steps, type DinoAnim } from './dinoanims.ts';
 import type { Dino } from './dinos.ts';
 import { at, hash, raster, type Bone, type Frame, type Placed, type Raster, type Shape, type V } from './rig.ts';
@@ -334,9 +334,16 @@ const fernLeaf = (a: V, b: V, w: number, mat: string): Shape[] => {
 };
 
 // Any direction: `yaw` 0 = right, 90 = to the camera. Everything is drawn as if it looks to the right. The caller flips the shapes for the left.
-function place2(d: Dino, bones: Bones3, rest: Bones3, yaw: number, t: number, jaw: number): Placed[] {
+/** JK-25: something between the jaws. `at` = its place on the bone of the head. `draw` gets this place in the picture. */
+export interface Grip {
+  at: V3;
+  draw: (spot: V) => Placed[];
+}
+function place2(d: Dino, bones: Bones3, rest: Bones3, yaw: number, t: number, jaw: number, soft: Pose = {}, grip?: Grip): Placed[] {
   const k = d.scale;
-  const real = project({ yaw, scale: k });
+  const [sx, sy] = [soft.sx ?? 1, soft.sy ?? 1]; // stretch and squash from the feet (JK-25)
+  const flatten = project({ yaw, scale: k });
+  const real: typeof flatten = (p) => { const [x, y, z] = flatten(p); return [x * sx, y * sy, z]; };
   const [cos, sin] = [Math.cos((yaw * Math.PI) / 180), Math.sin((yaw * Math.PI) / 180)];
   const left = cos < -1e-6;
   const end = Math.abs(cos) < 0.5; // seen from the front or from the back
@@ -531,6 +538,14 @@ function place2(d: Dino, bones: Bones3, rest: Bones3, yaw: number, t: number, ja
   if (!end) add(zHead + 0.1, head.jaw.map((s) => big(s, hs)), jb);
   if (!end) add(zHead + 0.2, head.skull(view).filter((s) => !(left && s.mat === 'scar')).map((s) => big(s, hs)), hb); // the scar is only on its right side
 
+  if (grip) {
+    const spot = end ? j('head', grip.at) : at(hb, [grip.at[0] * hs, grip.at[1] * hs]);
+    // In front of the lower jaw and behind the upper teeth. From behind, the head hides it.
+    const [z, m] = [end ? (toCam ? zHead + 0.25 : 0.5) : zHead + 0.15, left && !end ? -1 : 1];
+    const held = grip.draw([spot[0] * m, spot[1]]).sort((p, q) => p.z - q.z);
+    held.forEach((p, i) => items.push({ ...p, z: z + i * 0.0002, live: true }));
+  }
+
   // ----- What makes each Dino special -----
   if (furry) {
     const tail = j('tail3');
@@ -609,7 +624,7 @@ function place2(d: Dino, bones: Bones3, rest: Bones3, yaw: number, t: number, ja
       const a = top(end ? 0.62 : u, 0.85);
       const fan = (i - 3.5) * 5; // from the front and the back they stand side by side
       if (end) fernLeaf([a[0] + w(fan * 0.6), a[1]], [a[0] + w(fan * 1.5), a[1] + w(y * (1.1 - Math.abs(fan) * 0.02))], w(ww), m).forEach((s) => add(toCam ? 3.3 : 3.6, [s]));
-      else add(i % 2 ? 3.6 : 2.7, fernLeaf(a, [a[0] + w(x), a[1] + w(y)], w(ww), m));
+      else add(i % 2 ? 3.6 : 2.7, fernLeaf(a, [a[0] + w(x + (soft['fern.x'] ?? 0) * Math.sign(cos)), a[1] + w(y + (soft['fern.y'] ?? 0))], w(ww), m));
     });
     if (!end) for (const [u0, u1, sag] of [[0.46, 0.62, 0.15], [0.62, 0.8, -0.05]]) {
       const vine = along(body, [[u0, 0.75], [u0 + (u1 - u0) * 0.3, sag + 0.1], [u0 + (u1 - u0) * 0.6, sag], [u1, 0.7]]);
@@ -627,32 +642,40 @@ function place2(d: Dino, bones: Bones3, rest: Bones3, yaw: number, t: number, ja
 // The tail attack turns the Dino. A flat drawing can only switch between its two views and their mirror images.
 function pose2(d: Dino, name: DinoAnim, t: number, yaw: number, turned = false): { items: Placed[]; flip: boolean } {
   const s = setup(d, name, t, yaw);
-  const a = (((s.cam.yaw % 360) + 360) % 360) * (Math.PI / 180);
-  const place = (y: number) => place2(d, s.bones, solve3(d.skeleton, {}), y, t, s.pose['jaw.p'] ?? 0);
+  return drawn(d, s.bones, s.pose, t, s.cam.yaw, turned);
+}
+/** One free pose (JK-25). `yaw` includes the turn of the pose. */
+export const posed = (d: Dino, pose: Pose, t: number, yaw: number, grip?: Grip): Placed[] => drawn(d, solve3(d.skeleton, pose), pose, t, yaw, true, grip).items;
+function drawn(d: Dino, bones: Bones3, pose: Pose, t: number, camYaw: number, turned: boolean, grip?: Grip): { items: Placed[]; flip: boolean } {
+  const a = (((camYaw % 360) + 360) % 360) * (Math.PI / 180);
+  const place = (y: number) => place2(d, bones, solve3(d.skeleton, {}), y, t, pose['jaw.p'] ?? 0, pose, grip);
   if (turned) {
     // Every direction is a new drawing. The shapes of the left directions are turned around before the light is added.
     const c = Math.cos(a);
-    const items = place(s.cam.yaw);
-    return { items: c > -0.5 ? items : items.map(({ shape, bone, z }) => ({ z, bone: ROOT, shape: flipX({ ...shape, pts: shape.pts.map((p) => at(bone, p)), pivot: shape.pivot && at(bone, shape.pivot) }) })), flip: false };
+    const items = place(camYaw);
+    return { items: c > -0.5 ? items : items.map(({ shape, bone, z, live }) => live ? { shape, bone, z } : ({ z, bone: ROOT, shape: flipX({ ...shape, pts: shape.pts.map((p) => at(bone, p)), pivot: shape.pivot && at(bone, shape.pivot) }) })), flip: false };
   }
   return { items: place(YAW[Math.sin(a) >= 0 ? 'front' : 'back']), flip: Math.cos(a) < -1e-6 };
 }
 export function dinoFrame2(d: Dino, turned = false): Frame {
-  const e = [0, 0, 0, 0];
-  for (const name of ['idle', 'walk', 'attack'] as DinoAnim[]) {
+  return frameOf((['idle', 'walk', 'attack'] as DinoAnim[]).flatMap((name) => {
     const n = steps(anim3(d, name));
-    for (let i = 0; i < n; i++)
-      for (const yaw of turned ? [0, 45, 90, 135, 180, 225, 270, 315] : [45, 315])
-        for (const { shape, bone } of pose2(d, name, i / n, yaw, turned).items) {
-          const m = (shape.r ? Math.max(...[shape.r].flat()) : 0) + (shape.jag ?? 0) + 2;
-          for (const p of shape.pts) {
-            const [x, y] = at(bone, p);
-            e[0] = Math.max(e[0], Math.abs(x) + m);
-            e[1] = Math.min(e[1], y - m);
-            e[3] = Math.max(e[3], y + m);
-          }
-        }
-  }
+    return Array.from({ length: n }, (_, i) => (turned ? [0, 45, 90, 135, 180, 225, 270, 315] : [45, 315]).map((yaw) => () => pose2(d, name, i / n, yaw, turned).items)).flat();
+  }));
+}
+/** The smallest frame that holds all these pictures. Whole pixels at 96 px, and the same on both sides. */
+export function frameOf(pictures: (() => Placed[])[]): Frame {
+  const e = [0, 0, 0, 0];
+  for (const items of pictures)
+    for (const { shape, bone } of items()) {
+      const m = (shape.r ? Math.max(...[shape.r].flat()) : 0) + (shape.jag ?? 0) + 2;
+      for (const p of shape.pts) {
+        const [x, y] = at(bone, p);
+        e[0] = Math.max(e[0], Math.abs(x) + m);
+        e[1] = Math.min(e[1], y - m);
+        e[3] = Math.max(e[3], y + m);
+      }
+    }
   const up = (v: number) => Math.ceil((v + 4) / 12.5) * 12.5;
   return { x0: up(e[0]), y0: up(-e[1]), w: up(e[0]) * 2, h: up(-e[1]) + up(e[3]) };
 }

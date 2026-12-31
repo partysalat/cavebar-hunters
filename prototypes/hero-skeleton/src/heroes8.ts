@@ -35,15 +35,17 @@ function limb(a: V3, to: V3, l1: number, l2: number, pole: V3): [V3, V3] {
   const h = Math.sqrt(Math.max(0, l1 * l1 - (k * l) ** 2)) / (Math.hypot(...f) || 1);
   return [a.map((v, i) => v + d[i] * k + f[i] * h) as V3, a.map((v, i) => v + d[i]) as V3];
 }
-function joints(p: Pose, hold: Weapon['hold'], shoulder: number) {
+export function joints(p: Pose, hold: Weapon['hold'], shoulder: number) {
   const reach = (S.upper + S.fore) / 23;
   const lean = rad(p.torso);
   const on = (h: number, s: number, f = 0): V3 => [p.hip[0] + Math.sin(lean) * h + f, S.hipY + p.hip[1] + Math.cos(lean) * h, s];
-  const shM = on(S.shoulder[1] * p.squash, shoulder, p.twist * 0.5);
-  const shO = on(S.shoulder[1] * p.squash, -shoulder, -p.twist * 0.3);
+  const [sinS, cosS] = [Math.sin(rad(p.spin)) * shoulder, Math.cos(rad(p.spin)) * shoulder];
+  const shM = on(S.shoulder[1] * p.squash, cosS, p.twist * 0.5 + sinS);
+  const shO = on(S.shoulder[1] * p.squash, -cosS, -p.twist * 0.3 - sinS);
+  const [upper, fore] = [S.upper * p.reach, S.fore * p.reach];
   const cross = p.twist * 0.9; // a strike ends in front of the body, not beside it
   const ahead = hold === 'bow' ? 0 : (hold === 'two' ? 19 : 9) * Math.max(0, 1 - Math.abs(p.main[0]) / 8); // at rest the weapon is in front of the body, not beside it
-  let [elM, haM] = limb(shM, [shM[0] + p.main[0] * reach + ahead, shM[1] + p.main[1] * reach, shM[2] + p.main[2] * reach - cross], S.upper, S.fore, hold === 'bow' ? [-0.6, -0.4, 0.8] : [-0.5, -1, 0.1]); // a low elbow
+  let [elM, haM] = limb(shM, [shM[0] + p.main[0] * reach + ahead, shM[1] + p.main[1] * reach, shM[2] + p.main[2] * reach - cross], upper, fore, hold === 'bow' ? [-0.6, -0.4, 0.8] : [-0.5, -1, 0.1]); // a low elbow
   const palm = (el: V3, ha: V3) => ha.map((v, i) => v + ((v - el[i]) / S.fore) * PALM) as V3;
   const paM = palm(elM, haM);
   const side = hold === 'bow' ? -1 : 1;
@@ -56,7 +58,7 @@ function joints(p: Pose, hold: Weapon['hold'], shoulder: number) {
     off = off.map((v, i) => v + (shO[i] + (g[i] - shO[i]) * k - v) * p.grip) as V3;
   }
   if (hold === 'bow' && p.off[0] > 10) off[2] += shoulder; // the bow arm points ahead
-  const [elO, haO] = limb(shO, off, S.upper, S.fore, [-0.6, -0.4, -0.8]);
+  const [elO, haO] = limb(shO, off, upper, fore, [-0.6, -0.4, -0.8]);
   if (p.draw > 0) {
     // The hand on the string is straight behind the hand on the bow, so the arrow passes through both.
     const paO = palm(elO, haO);
@@ -77,29 +79,54 @@ function joints(p: Pose, hold: Weapon['hold'], shoulder: number) {
 //   wrap: the front drawing slides around the head. cheat: the same, but the head turns 35 degrees to the camera. side: its own drawing.
 export type Face = 'wrap' | 'cheat' | 'side';
 
-export function placeTurned(hero: Hero, weapon: Weapon, yaw: number, anim: Anim, t: number, face8: Face = 'cheat', look?: FaceState): Placed[] {
+// JK-25: a pose from motion.ts instead of the key poses, and where the weapon and the feet are, for the effects.
+export interface Given {
+  pose: Pose;
+  trail?: { from: Pose; u: number }; // the weapon trail starts at `from`. u = how much of its old end is already gone
+  marks?: { tip?: V; feet?: V[] };
+}
+export function placeTurned(hero: Hero, weapon: Weapon, yaw: number, anim: Anim, t: number, face8: Face = 'cheat', look?: FaceState, given?: Given): Placed[] {
   const hold = weapon.hold;
   const build = BUILDS[hero.build];
-  const p = poseAt(anim, hold, t, false);
+  const p = given ? { ...given.pose } : poseAt(anim, hold, t, false);
   const bare = weapon.id === 'none'; // open hands
   if (bare) p.main = [...p.off];
   const [c, s] = [Math.cos(rad(yaw)), Math.sin(rad(yaw))];
   const front = s > -0.01; // which drawing is on top
   const P = ([f, u, sd]: V3): [number, number, number] => {
     const depth = f * s + sd * c;
-    return [f * c - sd * s, u - depth * TILT, depth];
+    return [(f * c - sd * s) * p.sx, (u - depth * TILT) * p.sy, depth];
   };
   const J = joints(p, bare ? 'bow' : hold, build.shoulder);
   const items: Placed[] = [];
   const add = (z: number, shapes: Shape[], bone: Bone = ROOT) => shapes.forEach((shape) => items.push({ shape, bone, z }));
   const parts = hero.parts[front ? 'front' : 'back'];
+  let cape: Bone | undefined;
   const drawing = (bone: string, view = front) => hero.parts[view ? 'front' : 'back'].filter((q) => q.bone === bone).flatMap((q) => q.shapes);
+
+  // ----- Soft parts (JK-25): the further from the body, the more they are behind the motion -----
+  function soften(list: Placed[]) {
+    const on2 = (v: V3): V => [v[0] * c - v[2] * s, v[1] - (v[0] * s + v[2] * c) * TILT];
+    const [hair, beard, fur, cloth] = [p.hair, p.beard, p.fur, [Math.min(6, p.cloth[0]), p.cloth[1], p.cloth[2]] as V3].map(on2); // the legs stop the cape
+    cloth[1] = clamp(cloth[1], -2, 14); // cloth can fly up, but it does not get longer, and it does not fold flat
+    const drag = (q: Shape, [x, y]: V, k: (py: number) => number) => (Math.hypot(x, y) < 0.3 ? q : warp(q, ([a, b]) => [a + x * k(b) ** 1.4, b + y * k(b) ** 1.4]));
+    const ease = (y: number, from: number, to: number) => clamp((y - from) / (to - from), 0, 1);
+    for (const i of list) {
+      const q = i.shape;
+      if (i.bone === head) {
+        if (p.sx !== 1 || p.sy !== 1) i.shape = scale(q, 1 + (p.sx - 1) * 0.5, 1 + (p.sy - 1) * 0.5);
+        if (q.slot === 'beard') i.shape = drag(i.shape, beard, (y) => ease(y, 12 * hk, -12 * hk));
+        else if (q.mat === 'hair' && q.slot !== 'brows' && q.slot !== 'tash') i.shape = drag(drag(i.shape, hair, (y) => ease(y, 30 * hk, 46 * hk)), beard, (y) => ease(y, 14 * hk, -14 * hk));
+      } else if (i.bone === torso && q.mat === 'sig') i.shape = lowY(q) > 8 ? drag(q, fur, (y) => 1 - ease(y, 22, 44) * 0.6) : drag(q, cloth, (y) => ease(y, 4, -14) * 0.4);
+      else if (i.bone === cape) i.shape = drag(q, cloth, (y) => ease(y, 4, -52) * 1.6);
+    }
+  }
 
   // ----- Limbs: each drawing runs from joint to joint, and gets shorter when it points at the camera -----
   const segment = (a: V3, b: V3, length: number): { bone: Bone; k: number } => {
     const [q, r] = [P(a), P(b)];
     const [dx, dy] = [r[0] - q[0], r[1] - q[1]];
-    return { bone: { x: q[0], y: q[1], rot: -(Math.atan2(dy, dx) + Math.PI / 2) }, k: clamp(Math.hypot(dx, dy) / length, 0.5, 1.08) };
+    return { bone: { x: q[0], y: q[1], rot: -(Math.atan2(dy, dx) + Math.PI / 2) }, k: clamp(Math.hypot(dx, dy) / length, 0.5, 1.08 * Math.max(p.reach, p.sy)) };
   };
   const fists = bare ? [] : [hold === 'bow' ? 'O' : 'M', ...(hold === 'two' && p.grip > 0.6 ? ['O'] : [])]; // hands on the shaft
   const limbZ: Record<string, number> = {};
@@ -147,8 +174,10 @@ export function placeTurned(hero: Hero, weapon: Weapon, yaw: number, anim: Anim,
   // Torso
   const [hip, neck] = [P(J.hip), P(J.neck)];
   const torso: Bone = { x: hip[0], y: hip[1], rot: Math.atan2(neck[0] - hip[0], neck[1] - hip[1]) };
-  const tall = clamp(Math.hypot(neck[0] - hip[0], neck[1] - hip[1]) / S.neck, 0.8, 1.1);
-  const phi = turn(front);
+  const tall = clamp(Math.hypot(neck[0] - hip[0], neck[1] - hip[1]) / S.neck, 0.8, 1.1 * Math.max(1, p.sy));
+  // The shoulders turn the chest. The drawing stops a little after the exact side view, because the other drawing would start there.
+  const spun = yaw - p.spin;
+  const phi = turn(front, front ? clamp(spun, -12, 192) : clamp(spun, 168, 372));
   const [C, D] = [Math.cos(phi), Math.sin(phi)];
   const chestR = (y: number) => (15 + clamp(y / 25, 0, 1) * 10.5) * build.torso;
   const T = (shapes: Shape[], f: (q: Shape) => Shape | null) => shapes.flatMap((q) => f(q) ?? []).map((q) => sized(q, 1, tall));
@@ -163,7 +192,7 @@ export function placeTurned(hero: Hero, weapon: Weapon, yaw: number, anim: Anim,
     const { bone, z, shapes } = part;
     if (bone === 'cape') {
       const back = front ? -12 : 12;
-      const b: Bone = { x: neck[0], y: neck[1], rot: rad(p.cape) * c };
+      const b: Bone = (cape = { x: neck[0], y: neck[1], rot: rad(p.cape) * c });
       add(front ? 0 : 7, shapes.map((q) => warp(q, ([x, y]) => [x * Math.hypot(C, 0.36 * D) + back * D * clamp(-y / 14, 0.4, 1), y])), b);
     }
     if (bone !== 'torso') continue;
@@ -249,6 +278,8 @@ export function placeTurned(hero: Hero, weapon: Weapon, yaw: number, anim: Anim,
     return { x: q[0], y: q[1], rot: Math.atan2(dx, dy), k: clamp(Math.hypot(dx, dy), 0.45, 1) };
   };
   const wb = weaponBone(J);
+  wb.k *= p.long;
+  if (given?.marks) Object.assign(given.marks, { tip: at(wb, [0, weapon.tip[1] * 0.85 * wb.k]), feet: [P(J.M.foot), P(J.O.foot)].map(([x, y]) => [x, y] as V) });
   const kx = hold === 'bow' ? (Math.abs(c) < 0.35 ? 0.35 : c) : c < -0.4 ? -1 : Math.abs(c) < 0.4 ? 0.8 : 1; // the bow bends to the front
   add(wz, weapon.shapes.filter((q) => front || !q.faceOnly).map((q) => sized(q, kx, wb.k)), wb);
   for (const k of fists) {
@@ -276,20 +307,21 @@ export function placeTurned(hero: Hero, weapon: Weapon, yaw: number, anim: Anim,
       ], b);
     }
   }
-  if (p.smear > 0.9) {
+  if (p.smear > 0.9 || given?.trail) {
     // Weapon trail between the last key pose and this one, through 3D
-    const key = anim.keys[anim.keys.findIndex((k) => k.smear) - 1];
-    const old = poseAt(anim, hold, key.t, false);
+    const old = given?.trail?.from ?? poseAt(anim, hold, anim.keys[anim.keys.findIndex((k) => k.smear) - 1].t, false);
+    const u0 = given?.trail?.u ?? 0.25;
     const [outer, inner]: V[][] = [[], []];
     for (let i = 0; i <= 8; i++) {
-      const u = 0.25 + (i / 8) * 0.72;
+      const u = u0 + (i / 8) * (0.97 - u0);
       const mix = (a: number[], b: number[]) => a.map((v, n) => v + (b[n] - v) * u);
-      const b = weaponBone(joints({ ...p, main: mix(old.main, p.main) as V3, weapon: mix(old.weapon, p.weapon) as V, twist: old.twist + (p.twist - old.twist) * u }, hold, build.shoulder));
+      const b = weaponBone(joints({ ...p, main: mix(old.main, p.main) as V3, weapon: mix(old.weapon, p.weapon) as V, twist: old.twist + (p.twist - old.twist) * u, spin: old.spin + (p.spin - old.spin) * u }, hold, build.shoulder));
       outer.push(at(b, [0, weapon.tip[1] * b.k]));
       inner.push(at(b, [0, (weapon.tip[1] - (weapon.tip[1] - weapon.tip[0]) * (i / 8)) * b.k]));
     }
     add(front ? 9.5 : 2.9, [{ mat: 'smear', pts: [...outer, ...inner.reverse()], line: false, bevel: 5 }]);
   }
+  if (given) soften(items);
   const tallness = build.height ?? 1;
   if (tallness !== 1) return items.map((i) => ({ ...i, shape: scale(i.shape, tallness, tallness), bone: { ...i.bone, x: i.bone.x * tallness, y: i.bone.y * tallness } }));
   return items;

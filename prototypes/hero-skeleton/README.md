@@ -192,3 +192,47 @@ Press Q or E to change the form. Press X, Z, L, N, P or G to compare the shout, 
 - `src/talk.ts`: the texts, the pixel font, the line breaks, the control and the three forms. It does not import three.js.
 - `src/dinosmain.ts`: the scene, the camera, the gamepad and the portrait.
 - `tools/talkcheck.ts`: fails if a text loses words, a dialogue does not end, or an answer gives the wrong reply.
+
+# PROTOTYPE - throwaway: Attack animations (JK-25)
+
+This prototype answers one question. How do the attacks get weight and life?
+
+## Result
+
+- The motion of version B "Cartoon": strong poses, late soft parts, and clear stretch and squash.
+- The attack roll decides. A Dodge needs no press. The target jumps clear when the attack misses.
+- The attacker runs to the target. All results look the same until the die stops.
+- The camera moves only on a natural 20 and on a close miss.
+- On a natural 20, the Boss Dino takes the Hero in its mouth and throws the Hero.
+
+The ticket JK-25 has the full decision, the rules and the starting values. The ticket JK-30 applies them to the other attacks.
+
+## Run
+
+Run `npm run dev` and open `/dinos.html?cast=motion`. Add `&subject=bite` for the bite of the Boss Dino.
+
+On a phone, use the buttons. **Force** sets the result, and **Attack** changes the attack. On a keyboard:
+
+- Press Tab to change the attack, and M to change the result.
+- Press V to turn the scene off or on. Without it, the page shows the old and the new attack.
+- Press 1, 2 or 3 for the speed. Press P to stop, and the left and right arrows to step.
+- Press R to turn the direction. Press F to start again.
+- Press H to show the panels.
+
+Add `&at=<seconds>` to open the page at one moment, for example `&hits=crit&at=2.1`.
+
+## Versions (`?version=`)
+
+- **A "Weight"**: a longer start and recovery, without stretch.
+- **B "Cartoon" (chosen)**: poses 35% stronger, with stretch and squash.
+- **C "Few strong poses"**: no frames between the poses, and a long hold at the hit.
+
+Press Q or E to change the version. Press T, O, X, L, N or B to compare the frames between, soft parts, stretch, hold, frame rate and effects.
+
+## What is in it
+
+- `src/motion.ts`: the attacks and reactions as data, the timing and the springs. It does not import three.js.
+- `src/motiondraw.ts`: the drawings and effects for each moment. It runs in the web workers.
+- `src/dinosmain.ts`: the scene, the camera, the die and the buttons.
+- `tools/motioncheck.ts <club|bite> <A|B|C>`: fails if a rule of the ticket is broken or a drawing is cut off.
+- `tools/motionsheet.ts`: draws an attack as one PNG, without a browser.
