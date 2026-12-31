@@ -1,3 +1,11 @@
+## Commands
+
+- `npm install` and `npx playwright install chromium`: do this one time first.
+- `npm run dev`: start the game. Open the URL that Vite prints. `?start=<name>` opens a start point from `starts/`.
+- `npm run check`: run all checks. Do this before you push.
+- `npm run types`, `npm run imports`, `npm run test`, `npm run e2e`: run one check.
+- `npx vitest run src/game`: run the tests of one folder.
+
 ## Agent skills
 
 ### Issue tracker
