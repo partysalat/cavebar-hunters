@@ -57,7 +57,7 @@ A Hero's special Action in an Encounter that plays as a close-up quick-time sequ
 _Avoid_: QTE, quick-time event, special, finisher
 
 **Dodge**:
-A quick-time press by which a Hero takes less damage from a big Dino attack.
+The jump by which a target gets clear of an attack that misses. The attack roll decides it, and the player presses nothing.
 _Avoid_: Block, parry, evade
 
 **Encounter**:
