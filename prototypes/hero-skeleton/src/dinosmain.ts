@@ -21,7 +21,7 @@ import { blinks, EXPR, EXPRS, LINES, said, speech, STYLES, type Expr, type FaceS
 import { guests, NONE } from './guests.ts';
 import { FORMS, MOMENTS, SHOUTS, Talk, type Anchor, type Form, type Moment, type Options, type Portrait } from './talk.ts';
 import type { Job } from './dinoworker.ts';
-import { FEEL, FPS, FX_FRAMES, REACH, releaseOf, VERSIONS, type Clip, type Feel, type Subject, type Version } from './motion.ts';
+import { ENDS, FEEL, FIGHTS, FLIGHT, FPS, FX_FRAMES, isNew, isShot, REACH, releaseOf, SUBJECTS, VERSIONS, type Clip, type Feel, type Subject, type Version } from './motion.ts';
 import { biteReach, biteSpot, clipOf, reactOf, type MotionJob, type React } from './motiondraw.ts';
 
 // ---------- State (all of it is in the URL) ----------
@@ -315,7 +315,7 @@ function build(keep = true) {
       : speaking()
       ? speechCast(nicker, cap)
       : motion()
-      ? motionCast(cap, boss)
+      ? motionCast([nicker, cap, honey, boss])
       : state.cast === 'guests' || state.cast === 'faces'
       ? HEROES.map((_, i) => actor(null, i < 4 ? -4.8 + i * 3.2 : -3.2 + (i - 4) * 3.2, i < 4 ? 3.9 : 0.9, state.cast === 'faces' ? (i % 2 ? 135 : 45) : i % 2 ? 180 : 0, i))
       : state.cast !== 'heroes'
@@ -417,8 +417,10 @@ function drawSpeech(perUnit: number) {
 // ---------- Attacks (JK-25): the current version and the new one, next to each other ----------
 
 /** The attack for this result. Up to the hit, all results have the same drawings. */
-const clipIn = (d: { feel: Feel | null; clip: Clip }, o: Outcome): Clip => (cinema() ? clipOf(state.subject, d.feel, true, state.subject === 'bite' && o === 'tumble') : d.clip);
+const clipIn = (d: { feel: Feel | null; clip: Clip }, o: Outcome): Clip => (cinema() ? clipOf(state.subject, d.feel, true, o === 'tumble', missIn(o)) : d.clip);
+const fight = () => FIGHTS[state.subject];
 interface Side {
+  shot: Actor; // JK-30: the arrow or the Spark in the air
   feel: Feel | null; // null = the current version
   clip: Clip;
   attacker: Actor;
@@ -431,47 +433,51 @@ let duel: Side[] = [];
 let clock = 0; // seconds in the loop. Slow motion and the frame steps change only this.
 let paused = false;
 let startAt = q('at', ''); // open the page at this second of the loop, paused
-const dirNow = () => (state.dir ? +state.dir : state.subject === 'club' ? 0 : 45);
+addEventListener('hashchange', () => (startAt = location.hash.slice(1))); // #1.2 goes to this second without a reload
+const dirNow = () => (state.dir ? +state.dir : fight().dir);
 const feelNow = (): Feel => ({ push: FEEL[state.version].push, held: state.tween === 'off', overlap: +state.overlap, stretch: +state.stretch, hold: +state.hold, rate: cinema() && state.rate === 'strike' ? 'slow' : state.rate, tempo: FEEL[state.version].tempo, hits: true });
 const ground = (deg: number, units: number): [number, number] => [(Math.cos(THREE.MathUtils.degToRad(deg)) * units) / U, (Math.sin(THREE.MathUtils.degToRad(deg)) * units) / U];
 // On a phone the fight gets the room between the timeline and the buttons: [top, bottom] in CSS pixels.
 const touch = matchMedia('(max-width: 1100px), (pointer: coarse)'); // the same as in dinos.html
 const upright = () => innerWidth < innerHeight;
-const cinema = () => state.cinema === 'on';
+const cinema = () => state.cinema === 'on' || isNew(state.subject);
 const single = () => state.solo !== '' || cinema();
 const alone = () => single() || (state.subject === 'bite' && upright()); // one pair at a time, in the same place. Two bites do not fit on an upright phone.
 const playing = () => duel.findLast((d) => d.start <= clock) ?? duel[0];
 const room = () => !touch.matches ? [84, innerHeight - 150] : [upright() && !single() ? 94 : upright() ? 58 : 38, $('duel').getBoundingClientRect().top - 4];
 /** World units for each CSS pixel, so that both pairs fit in the room. A close-up shows only the new version. */
 function unitsPerPixel() {
-  const [w, h] = cinema() ? (state.subject === 'club' ? [8, 5] : [10.4, 11]) : state.subject === 'club' ? (alone() ? [7.3, 4.6] : upright() ? [6.8, 6.8] : [12, 4.2]) : alone() ? [10.4, 10.6] : [20, 9.4];
+  const [w, h] = cinema() ? fight().view : state.subject === 'club' ? (alone() ? [7.3, 4.6] : upright() ? [6.8, 6.8] : [12, 4.2]) : alone() ? [10.4, 10.6] : [20, 9.4];
   return Math.max(w / innerWidth, h / (room()[1] - room()[0])) * (state.zoom === 'close' ? 0.8 : 1);
 }
-const reach = () => (!cinema() ? REACH[state.subject] : state.subject === 'club' ? REACH.club + 36 : biteReach(feelNow())); // from above, the club lands on the head and not on the back
-function motionCast(cap: Dino, boss: Dino): Actor[] {
-  const club = state.subject === 'club';
+const reach = () => (!cinema() ? REACH[state.subject as 'club' | 'bite'] : state.subject === 'bite' ? biteReach(feelNow()) : fight().reach); // from above, the club lands on the head and not on the back
+function motionCast(all: Dino[]): Actor[] {
+  const club = fight().heroAttacks; // or another Hero
+  const beast = all.find((d) => d.id === fight().dino)!;
+  const hero = HEROES.findIndex((h) => h.id === fight().hero);
   const narrow = innerWidth < innerHeight;
   const dir = dirNow();
-  const [rx, rz] = cinema() && !club ? biteSpot(feelNow(), dir).map((v) => v / U) : ground(dir, reach());
+  const [rx, rz] = cinema() && state.subject === 'bite' ? biteSpot(feelNow(), dir).map((v) => v / U) : ground(dir, reach());
   duel = (state.solo === 'now' && !cinema() ? [null] : single() ? [feelNow()] : [null, feelNow()]).map((feel, i): Side => {
     const s = i ? 1 : -1;
     // The middle between attacker and target is in the middle of its half of the screen.
     const [x, z] = alone() ? [-rx / 2 - (club ? 0.25 : 0), (club ? 0 : narrow ? 2 : 1.3) - rz / 2] : narrow ? [-rx / 2, s * 2 - rz / 2] : [s * (club ? 2.5 : 5) - rx / 2, (club ? 0.8 : 1.3) - rz / 2];
-    const attacker = club ? actor(null, x, z, dir) : actor(boss, x, z, dir, 0, true);
-    const target = club ? actor(cap, x + rx, z + rz, norm(dir + 180), 0, true) : actor(null, x + rx, z + rz, norm(dir + 180), 2);
-    const [fx, dust] = [actor(null, x, z, dir), actor(null, target.x, target.z, dir)];
-    fx.proxy.visible = dust.proxy.visible = false;
-    attacker.push = club ? 60 : feetBelow(boss) + 45; // the club is in front of the target. The head of the Dino goes lower than its feet.
+    const attacker = club ? actor(null, x, z, dir, hero) : actor(beast, x, z, dir, 0, true);
+    const target = club ? actor(beast, x + rx, z + rz, norm(dir + 180), 0, true) : actor(null, x + rx, z + rz, norm(dir + 180), hero);
+    const [fx, dust, shot] = [actor(null, x, z, dir), actor(null, target.x, target.z, dir), actor(null, x, z, dir)];
+    fx.proxy.visible = dust.proxy.visible = shot.proxy.visible = shot.mesh.visible = false;
+    attacker.push = club ? 60 : feetBelow(beast) + 45; // the club is in front of the target. The head of the Dino goes lower than its feet.
     for (const m of attacker.zone?.children ?? []) m.position.x = (REACH.bite - 10) / U; // the jaws land further away than the old ground area
     if (target.cone) target.cone.visible = false;
     if (target.zone) target.zone.visible = false;
-    return { feel, clip: clipOf(state.subject, feel, cinema()), attacker, target, fx, dust, start: 0 };
+    return { feel, clip: clipOf(state.subject, feel, cinema()), attacker, target, fx, dust, shot, start: 0 };
   });
   const [a, b] = duel.map((d) => d.clip);
-  if (!b) return duel.flatMap((d) => [d.attacker, d.target, d.fx, d.dust]);
+  const all4 = () => duel.flatMap((d) => [d.attacker, d.target, d.fx, d.dust, d.shot]);
+  if (!b) return all4();
   if (state.order === 'both' && !alone()) for (const d of duel) d.start = Math.max(a.hit, b.hit) - d.clip.hit; // both hits land together
   else duel[1].start = a.dur + 0.9;
-  return duel.flatMap((d) => [d.attacker, d.target, d.fx, d.dust]);
+  return all4();
 }
 function loopSec() {
   if (!cinema()) return Math.max(...duel.map((d) => d.start + d.clip.dur)) + 0.9;
@@ -479,11 +485,11 @@ function loopSec() {
   return Math.max(duel[0].clip.dur, duel[0].clip.hit + r.dur - r.hit) + 0.5;
 }
 // The attack roll: d20 + hit bonus against armor class. It replaces the Dodge. The numbers are only examples.
-const ROLL = { club: { bonus: 5, armor: 14 }, bite: { bonus: 7, armor: 15 } };
+// See FIGHTS.
 const d20 = () => 1 + Math.floor(Math.random() * 20);
 let die = +q('die', '') || d20(); // die=12 in the link sets the first roll
-const missing = () => ROLL[state.subject].armor - ROLL[state.subject].bonus - rolled(); // points that the roll needs to hit
-const rolled = () => (state.hits === 'crit' ? 20 : state.hits === 'close' ? ROLL[state.subject].armor - ROLL[state.subject].bonus - 1 : die);
+const missing = () => fight().armor - fight().bonus - rolled(); // points that the roll needs to hit
+const rolled = () => (state.hits === 'crit' ? 20 : state.hits === 'close' ? fight().armor - fight().bonus - 1 : die);
 const hitting = () => state.hits === 'hit' || (state.hits !== 'miss' && (rolled() === 20 || missing() <= 0));
 // The die decides how big the scene gets. A natural 20 and a miss by one point get slow motion and a close-up: about one roll in ten.
 const big = () => cinema() && state.hits !== 'hit' && state.hits !== 'miss' && (rolled() === 20 || missing() === 1);
@@ -496,6 +502,7 @@ const LATE = 0.06; // a close miss: the target jumps at the last moment
 function pace() {
   if (!big()) return 1;
   const [left, hold] = [duel[0].clip.hit - clock, +state.hold / 12];
+  if (isShot(state.subject) && left > 0.01) return left > -FREE + 0.02 ? 1 : left > FLIGHT / FPS ? 0.16 : 0.3; // almost still at the full draw, then the flight in slow motion
   if (left > 0.22) return left > 0.34 ? 1 : 0.5;
   if (!hitting()) return left > -0.2 ? 0.25 : 1;
   if (state.subject === 'bite' && left < -hold - 0.06) {
@@ -521,19 +528,35 @@ function cameraPath(o: Outcome): CameraKey[] {
   const hold = +state.hold / 12;
   const r = reacting(reactionIn(o));
   if (state.subject === 'bite') return bitePath(o, start(), Math.abs(r.drawings[r.drawings.length - 1].move));
+  if (isShot(state.subject)) return shotPath(o, Math.abs(r.drawings[r.drawings.length - 1].move) * (duel[0].target.dino?.scale ?? 1));
   const far = Math.abs(r.drawings[r.drawings.length - 1].move) * (duel[0].target.dino?.scale ?? 1);
   const both = (reach() + far) / 2; // attacker and target are in the picture
   const wide = Math.min(1, (8 * U) / (reach() + far + 140));
   // Every roll starts in the same still view, so the camera does not tell the result before the die stops.
   // A normal hit and a normal miss keep it. Only a natural 20 and a close miss move the camera (the user decided this).
-  const still = [70, 8, 0.78, 0] as const;
+  const still = [...fight().still, 0] as const;
+  // The tail throws the target to the camera. So the camera turns the other way, and the flight goes across the screen.
+  const side = state.subject === 'tail' ? -0.8 : 1;
   // The camera goes behind the shoulder, around to the side in slow motion, on while the hit stands still, and then back
-  if (o === 'tumble') return [[start(), ...still], [FREE, ...still], [-0.2, 68, 36, 1.22, -38], [0, 86, 14, 1.6, 10], [hold + 0.02, 92, 14, 1.65, 38], [hold + 0.24, both, 10, wide, 50], [hold + 1.2, both + 8, 6, wide * 1.04, 58], [hold + 2, both, 6, wide, 0]];
+  if (o === 'tumble') return [[start(), ...still], [FREE, ...still], [-0.2, 68, 36, 1.22, -38], [0, 86, 14, 1.6, 10], [hold + 0.02, 92, 14, 1.65, 38 * side], [hold + 0.24, both, 10, wide, 50 * side], [hold + 1.2, both + 8, 6, wide * 1.04, 58 * side], [hold + 2, both, 6, wide, side < 0 ? -40 : 0]];
   if (o === 'close') return [[start(), ...still], [FREE, ...still], [-0.2, 68, 36, 1.2, -32], [0, 104, 30, 1.36, 8], [0.2, 112, 34, 1.4, 34], [0.42, both, 10, wide, 44], [0.9, both + 8, 6, wide, 48], [1.4, ...still]];
   return [[start(), ...still]];
 }
 const start = () => -duel[0].clip.hit;
 const FREE = -0.42; // second from the hit when the die stops. Before it, the camera is still.
+/** JK-30: the camera of a shot. It goes to the face of the shooter, flies with the shot, and arrives together with it. */
+function shotPath(o: Outcome, far: number): CameraKey[] {
+  const hold = +state.hold / 12;
+  const [at, go] = [reach(), -FLIGHT / FPS];
+  const still = [...fight().still, 0] as const;
+  if (missIn(o) && o !== 'close') return [[start(), ...still]];
+  const load: CameraKey[] = [[start(), ...still], [FREE, ...still], [go - 0.03, 26, 46, 1.7, -24], [go, 40, 44, 1.65, -20]];
+  if (o === 'close') return [...load, [-0.03, at - 40, 78, 1.2, 4], [0.14, at + 10, 92, 1.15, 14], [0.5, at - 30, 70, 1, 18], [1, at * 0.6, 16, 0.85, 22], [1.5, ...still]];
+  if (o !== 'tumble') return [[start(), ...still]];
+  const hit: CameraKey[] = [...load, [-0.03, at - 30, 36, 1.6, 6], [0, at, 32, 1.65, 12], [hold + 0.02, at + 6, 32, 1.7, 26]];
+  if (state.subject === 'bow') return [...hit, [hold + 0.35, at + far * 0.8, 20, 1.3, 30], [hold + 1.1, at + far, 14, 1.2, 24], [hold + 1.9, at * 0.62, 10, fight().still[2] * 0.92, 0]];
+  return [...hit, [hold + 0.45, at - 10, 96, 1.15, 34], [hold + 1.15, at - 20, 100, 1.05, -14], [hold + 1.3, at - 10, 20, 1.15, -18], [hold + 1.9, at * 0.6, 12, 0.85, -6], [hold + 2.5, ...still]];
+}
 /** The same rule for the Boss Dino: only a natural 20 and a close miss move the camera. */
 function bitePath(o: Outcome, start: number, far: number): CameraKey[] {
   const hold = +state.hold / 12;
@@ -589,7 +612,10 @@ function askMotion(j: MotionJob): string {
 const fxSize = () => (state.fx === 'big' ? 1 : 0.65);
 // A Hero leaps to the side that is nearer to the camera, so the head of the Dino does not hide the jump. A Dino hops back.
 const sideways = () => (Math.cos(THREE.MathUtils.degToRad(dirNow())) >= 0 ? 1 : -1);
-const leapWay = () => (state.subject === 'bite' && missIn(outcome()) ? norm(dirNow() + 90 * sideways()) : norm(dirNow() + 180));
+const leapWay = () => {
+  if (missIn(outcome())) return norm(dirNow() + (fight().clear === 'aside' ? 90 * sideways() : 180)); // the moves of a Dino are negative, so it hops away from the camera: the shot passes in front of it
+  return norm(dirNow() + 180 + (state.subject === 'tail' ? 50 * sideways() : 0)); // the tail comes from the side, and takes the target with it
+};
 const missIn = (o: Outcome) => o === 'leap' || o === 'close';
 /** Second from the hit in which drawing `i` begins */
 const attackAt = (d: Side, i: number, o: Outcome) => {
@@ -597,8 +623,10 @@ const attackAt = (d: Side, i: number, o: Outcome) => {
   return x.at - d.clip.hit - (missIn(o) && x.phase === 'recover' ? (d.feel?.hold ?? 0) / 12 : 0);
 };
 const reactAt = (i: number, o: Outcome) => reacting(reactionIn(o)).drawings[i].at - reacting(reactionIn(o)).hit + (o === 'close' ? LATE : 0);
-const attackPic = (d: Side, i: number, o = outcome(), t = attackAt(d, i, o)): MotionJob => ({ subject: state.subject, feel: d.feel, yaw: seen(dirNow(), t, o), res: RES, ...(cinema() && { cinema: true }), ...(state.subject === 'bite' && o === 'tumble' && cinema() && clipIn(d, o).drawings[i].at >= d.clip.hit - 1e-6 && { far: true }), i });
-const attackFx = (d: Side, e: Clip['events'][number], k: number, o = outcome()): MotionJob => ({ ...attackPic(d, e.i, o, attackAt(d, e.i, o) + k / FPS), fx: { kind: e.kind, k, size: fxSize() * (e.kind === 'stomp' ? 0.75 : 1) } });
+const attackPic = (d: Side, i: number, o = outcome(), t = attackAt(d, i, o)): MotionJob => ({ subject: state.subject, feel: d.feel, yaw: seen(dirNow(), t, o), res: RES, ...(cinema() && { cinema: true }), ...(cinema() && clipIn(d, o).drawings[i].at >= d.clip.hit - 1e-6 && { ...(o === 'tumble' && ENDS.far.includes(state.subject) && { far: true as const }), ...(missIn(o) && ENDS.miss.includes(state.subject) && { miss: true as const }) }), i });
+const attackFx = (d: Side, e: Clip['events'][number], k: number, o = outcome()): MotionJob => ({ ...attackPic(d, e.i, o, attackAt(d, e.i, o) + k / FPS), fx: { kind: e.kind, k, size: fxSize() * (e.kind === 'stomp' ? 0.75 : 1), ...(e.kind === 'hit' && isNew(state.subject) && { up: fight().impact }) } });
+/** The shot in the air, `t` = second from the hit. The camera turns, so its direction on the screen is exact, not one of 8. */
+const shotPic = (t: number, o = outcome()): MotionJob => ({ subject: state.subject, feel: null, yaw: norm(Math.round((dirNow() + cameraAt(t, o)[3]) / 5) * 5), res: RES, i: 0, shot: Math.floor((t + 9) * 24) % 3 });
 const reactPic = (i: number, o = outcome(), t = reactAt(i, o)): MotionJob => ({ subject: state.subject, feel: feelNow(), yaw: seen(norm(dirNow() + 180 - 45 * sideways() * reacting(reactionIn(o)).drawings[i].aside), t, o), res: RES, react: reactionIn(o), i });
 const reactDust = (i: number, k: number, o = outcome()): MotionJob => ({ ...reactPic(i, o, reactAt(i, o) + k / FPS), fx: { kind: 'stomp', k, size: fxSize() * 0.9 } });
 /** The Dino that waits: its idle drawings, in the direction for this moment */
@@ -625,6 +653,7 @@ function motionReady(): [number, number] {
           ...(d.feel && state.fx !== 'off' ? clip.events.filter((e) => !cinema() || !missIn(o) || e.kind === 'stomp').flatMap((e) => each((k) => attackFx(d, e, k, o))) : []),
           ...r.drawings.flatMap((x, i) => (x.held || (quick && half(x.at)) ? [] : [reactPic(i, o)])),
           ...(cinema() && !d.target.dino ? ends.filter((t) => t >= r.dur - r.hit - 0.1).map((t) => reactPic(r.drawings.length - 1, o, t)) : []),
+          ...(isShot(state.subject) ? Array.from({ length: 200 }, (_, k) => shotPic(-FLIGHT / FPS + k * 0.005, o)) : []),
           ...(state.fx !== 'off' ? r.events.filter((e) => e.kind === 'stomp').flatMap((e) => each((k) => reactDust(e.i, k, o))) : []),
         ];
       }),
@@ -706,7 +735,7 @@ function tickMotion(dt: number) {
     // In the cinema, a hit throws it back, and it stays there: the next loop is a new scene.
     const react = reacting();
     const air = clock - d.start - clip.hit + react.hit - (outcome() === 'close' ? LATE : 0);
-    if (cinema() && !b.dino) b.push = clock > clip.hit - 0.09 ? a.push! + 10 : 0; // from the strike on, the jaws must not hide the Hero
+    if (cinema() && !b.dino) b.push = clock > clip.hit - 0.09 && !(hitting() && (state.subject === 'nip' || (state.subject === 'tail' && clock < clip.hit + 0.2))) ? a.push! + 10 : 0; // the small jaws and the tail must be visible when they hit // from the strike on, the jaws must not hide the Hero
     const jumps = clock >= d.start && (!hitting() || cinema()) && !loading && air >= 0;
     const home = jumps && !cinema() ? THREE.MathUtils.clamp((air - react.dur) / (b.dino ? 0.5 : 0.7), 0, 1) : 0;
     const then = momentOf(react, air); // the place changes on every screen frame, the drawing does not
@@ -745,6 +774,17 @@ function tickMotion(dt: number) {
       if (p) show(b, p as Sprite);
     }
 
+    // JK-30: the shot flies on after a miss
+    const fly = ((clock - d.start - clip.hit) * FPS) / FLIGHT + 1; // 0 = release, 1 = the place of the target
+    d.shot.mesh.visible = isShot(state.subject) && !loading && fly >= 0 && fly < (hitting() ? 1 : 2.6);
+    if (d.shot.mesh.visible) {
+      const p = frames.get(motionKey(shotPic(clock - d.start - clip.hit)));
+      if (p) show(d.shot, p);
+      const [sx, sz] = ground(dir, 50 + (reach() - 66) * fly);
+      place(d.shot, d.shot.x + sx, d.shot.z + sz);
+      d.shot.push = 70;
+    }
+
     // Effects: dust, sparks, camera shake
     const e = running && d.feel && state.fx !== 'off' ? clip.events.findLast((x) => sec >= x.at && sec < x.at + FX_FRAMES / 12 && !(missed && x.kind === 'hit')) : undefined;
     const k = e ? Math.floor((sec - e.at) * 12) : 0;
@@ -753,7 +793,7 @@ function tickMotion(dt: number) {
     if (e && p) {
       show(fx, p);
       fx.push = a.push! + 20 + (e.kind === 'hit' ? Math.max(0, nearer(b) - nearer(a)) * U * 0.8 : 0); // a hit is in front of the target too. More would blur it.
-      const [ex, ez] = ground(dir, e.move * scale);
+      const [ex, ez] = e.kind === 'hit' && isNew(state.subject) ? [b.x - a.x, b.z - a.z] : ground(dir, e.move * scale);
       place(fx, fx.x + ex, fx.z + ez);
       fx.flash.value = e.kind === 'hit' && k < 2 ? 0.35 : 0;
       const s = sec - e.at;
@@ -765,7 +805,7 @@ function tickMotion(dt: number) {
       const on = d === playing();
       for (const o of [d.attacker, d.target]) o.mesh.visible = o.proxy.visible = on;
       if (cinema() && momentOf(d.clip, secOf(d)).held) d.target.mesh.visible = d.target.proxy.visible = false; // it is in the picture of the Dino
-      if (!on) d.fx.mesh.visible = d.dust.mesh.visible = d.attacker.zone!.visible = false;
+      if (!on) d.fx.mesh.visible = d.dust.mesh.visible = d.attacker.zone!.visible = false; // only the old attacks have two pairs
     }
   return Math.round(shake) * (2 / RES); // whole sprite pixels, or the picture gets blurry
 }
@@ -818,7 +858,7 @@ function drawDie() {
   const sec = secOf(d);
   if (state.hits === 'hit' || state.hits === 'miss' || sec < 0 || sec >= d.clip.dur) return;
   const r = surface.width / innerWidth;
-  const { bonus, armor } = ROLL[state.subject];
+  const { bonus, armor } = fight();
   const left = d.clip.hit - sec;
   const done = left <= reacting('leap').hit; // the target reacts when the die stops
   const n = done ? rolled() : 1 + ((Math.floor(clock * 14) * 7) % 20);
@@ -872,7 +912,7 @@ function stepMotion(d: 1 | -1) {
 function pressMotion(code: string) {
   if (code === 'KeyQ') cycle(-1);
   if (code === 'KeyE') cycle(1);
-  if (code === 'Tab') set('subject', state.subject === 'club' ? 'bite' : 'club');
+  if (code === 'Tab') set('subject', turnTo(SUBJECTS, state.subject));
   if (code === 'Digit1') set('speed', '1');
   if (code === 'Digit2') set('speed', '0.5');
   if (code === 'Digit3') set('speed', '0.2');
@@ -913,7 +953,7 @@ const TOUCH: [press: () => void, text: () => [string, string], on?: () => boolea
   [tap('KeyP'), () => (paused ? ['Play', '\u25b6\ufe0e'] : ['Pause', 'II'])],
   [tap('ArrowRight'), () => ['Next', '1 \u2192']],
   [() => pressMotion({ '1': 'Digit2', '0.5': 'Digit3' }[state.speed as string] ?? 'Digit1'), () => ['Speed', { '1': 'normal', '0.5': 'half' }[state.speed as string] ?? 'slow']],
-  [tap('Tab'), () => ['Attack', state.subject]],
+  [tap('Tab'), () => ['Attack', fight().short]],
   [tap('KeyL'), () => ['Hold', state.hold === '0' ? 'off' : state.hold]],
   [tap('KeyB'), () => ['Effects', state.fx]],
   [tap('KeyR'), () => ['Turn', `${dirNow()}\u00b0`]],
@@ -929,6 +969,7 @@ $('duel').append(
 function labelButtons() {
   TOUCH.forEach(([, text, on], i) => {
     const b = $('duel').children[i] as HTMLButtonElement;
+    b.disabled = isNew(state.subject) && ['Before', 'New', 'Cinema', 'Compare'].includes(text()[0]); // JK-30: there is only the scene
     b.textContent = text().join('\n');
     b.className = on?.() ? 'on' : '';
   });
@@ -1002,7 +1043,7 @@ function showDino(a: Actor, name: DinoAnim, t: number): 1 | -1 {
 
 const allRows: [string, keyof typeof state, [string, string][]][] = [
   ['Scene (C)', 'cast', [['motion', 'Attacks'], ['speech', 'Speech'], ['faces', 'Faces'], ['sheet', 'All expressions'], ['all', 'All 3D'], ['flat', 'All 2D'], ['heroes', 'Heroes 2D + 3D'], ['guests', 'Heroes + Guests']]],
-  ['Attack (Tab)', 'subject', [['club', 'Hero: club'], ['bite', 'Boss Dino: bite']]],
+  ['Attack (Tab)', 'subject', SUBJECTS.map((s) => [s, FIGHTS[s].name])],
   ['New version (Q / E)', 'version', Object.entries(VERSIONS).map(([k, v]) => [k, `${k}: ${v}`])],
   ['Show', 'solo', [['', 'Before and new'], ['now', 'Only before'], ['new', 'Only new']]],
   ['Direction (R)', 'dir', ['0', '45', '90', '135', '180', '225', '270', '315'].map((d) => [d, d])],
@@ -1386,8 +1427,8 @@ function frame() {
   const drawn = `drawn: ${faceStats.bodies} bodies (${each(faceStats.bodyMs, faceStats.bodies)} ms each), ${faceStats.patches} faces (${each(faceStats.patchMs, faceStats.patches)} ms each)`;
   if (motion())
     $('hud').textContent =
-      `PROTOTYPE - throwaway (JK-25)\n${fps.toFixed(0)} fps · ${backend}${paused ? ' · paused' : ''}\n\n` +
-      `Tab     Hero or Boss Dino\nQ / E   new version\n1 2 3   normal, half, slow\nP       pause\n← →     one drawing\nF       from the start\nG       in turns, or together\nR       turn 45°\nZ       close-up\n\n` +
+      `PROTOTYPE - throwaway (JK-25, JK-30)\n${fps.toFixed(0)} fps · ${backend}${paused ? ' · paused' : ''}\n\n` +
+      `Tab     next attack\nQ / E   new version\n1 2 3   normal, half, slow\nP       pause\n← →     one drawing\nF       from the start\nG       in turns, or together\nR       turn 45°\nZ       close-up\n\n` +
       `T       frames in between\nO       soft parts follow\nX       stretch\nL       hit holds\nN       frames per second\nB       effects\nM       result of the roll\nV       cinema\nH       show or hide this\nC       scene`;
   else if (speaking())
     $('hud').textContent =

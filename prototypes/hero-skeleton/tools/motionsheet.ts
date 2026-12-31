@@ -1,5 +1,5 @@
 // PROTOTYPE - throwaway (JK-25). PNG sheet of an attack, one drawing after the other, without a browser.
-// node tools/motionsheet.ts out.png <scale> <cols> <club|bite> <now|A|B|C> <yaw> [json with changes to the feel] [leap | shove | tumble = the target, cinema = the attack as a scene, far = the scene of a natural 20]
+// node tools/motionsheet.ts out.png <scale> <cols> <club|bow|staff|ram|tail|bite|nip> <now|A|B|C> <yaw> [json with changes to the feel] [leap | shove | tumble = the target, cinema = the attack as a scene, far = the scene of a natural 20, miss = the attacker after a miss]
 import { writeFileSync } from 'node:fs';
 import { deflateSync, crc32 } from 'node:zlib';
 import { drawMotion, type MotionJob } from '../src/motiondraw.ts';
@@ -7,7 +7,7 @@ import { FEEL, type Version } from '../src/motion.ts';
 
 const [out, scaleS, colsS, subject, version, yaw, more = '{}', what] = process.argv.slice(2);
 const [scale, cols] = [+scaleS, +colsS];
-const job = { subject, feel: version === 'now' ? null : { ...FEEL[version as Version], hits: true, ...JSON.parse(more) }, yaw: +yaw, res: 96, ...(what === 'cinema' ? { cinema: true } : what === 'far' ? { cinema: true, far: true } : what && { react: what }) } as Omit<MotionJob, 'i'>;
+const job = { subject, feel: version === 'now' ? null : { ...FEEL[version as Version], hits: true, ...JSON.parse(more) }, yaw: +yaw, res: 96, ...(what === 'cinema' ? { cinema: true } : what === 'far' ? { cinema: true, far: true } : what === 'miss' ? { cinema: true, miss: true } : what && { react: what }) } as Omit<MotionJob, 'i'>;
 const n = drawMotion({ ...job, i: 0 }).count;
 const from = +(process.env.FROM ?? 0); // first drawing
 const cells = Array.from({ length: n - from }, (_, i) => drawMotion({ ...job, i: i + from }));

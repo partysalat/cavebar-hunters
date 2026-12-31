@@ -234,5 +234,35 @@ Press Q or E to change the version. Press T, O, X, L, N or B to compare the fram
 - `src/motion.ts`: the attacks and reactions as data, the timing and the springs. It does not import three.js.
 - `src/motiondraw.ts`: the drawings and effects for each moment. It runs in the web workers.
 - `src/dinosmain.ts`: the scene, the camera, the die and the buttons.
-- `tools/motioncheck.ts <club|bite> <A|B|C>`: fails if a rule of the ticket is broken or a drawing is cut off.
+- `tools/motioncheck.ts <club|bow|staff|ram|tail|bite|nip> <A|B|C>`: fails if a rule of the ticket is broken or a drawing is cut off.
 - `tools/motionsheet.ts`: draws an attack as one PNG, without a browser.
+
+# PROTOTYPE - throwaway: The other attacks (JK-30)
+
+This prototype answers one question. How do the other attacks get the weight of the club and the bite?
+
+## Result
+
+The user chose all of these:
+
+- **Bow and staff**: no run. The attacker pulls or lifts for a long time, then lets go. The shot flies for 4 frames at all distances.
+- **Spark**: a green ghost skull flies out of the staff, because the damage is spirit.
+- **Dodge**: the target jumps to the side from a shot, a headbutt or a Nest-Nicker. It jumps up over the tail.
+- **Honeyback**: it turns its back, lifts the tail and shakes it two times.
+- **Natural 20, bow**: the camera flies with the arrow. The arrow knocks the Dino onto its back.
+- **Natural 20, staff**: the spirit lifts the Dino, and Orm slams it down.
+- **Natural 20, headbutt**: Capskull throws the Hero high.
+- **Natural 20, tail**: Honeyback hits the Hero far and flat to the side.
+- **Natural 20, Nest-Nicker**: it holds the leg, pulls two times and pulls the Hero off their feet.
+
+## Run
+
+Run `npm run dev` and open `/dinos.html?cast=motion&subject=bow`. The other values are `staff`, `ram`, `tail` and `nip`.
+
+Use **Attack** and **Force** as in the prototype above. These attacks have no old version, so the buttons to compare are off.
+
+## Limits
+
+- The target stands nearer than 18 m or 14 m, so that a phone shows both figures.
+- Honeyback cannot look back over its shoulder. Its flat head turns upside down.
+- JK-25 did not choose version C. There, `motioncheck` fails for the bow and the staff. The string and the landing come one drawing too early.

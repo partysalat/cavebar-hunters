@@ -271,6 +271,7 @@ export function placeTurned(hero: Hero, weapon: Weapon, yaw: number, anim: Anim,
   // ----- Weapon -----
   const holder = hold === 'bow' ? 'O' : 'M';
   const wz = limbZ[holder] + 0.5;
+  const sz = given && p.draw > 0.1 && Math.abs(c) > 0.5 ? 11.9 : wz; // JK-30: from the side, the string and the arrow are in front of the beard, or nobody sees the full draw
   const weaponBone = (j: ReturnType<typeof joints>): Bone & { k: number } => {
     const h = hold === 'bow' ? j.paO : j.paM;
     const [q, r] = [P(h), P(h.map((v, i) => v + j.dir[i]) as V3)];
@@ -294,13 +295,13 @@ export function placeTurned(hero: Hero, weapon: Weapon, yaw: number, anim: Anim,
     const [top, low, rest] = [33, -33, 0].map((y) => at(wb, [-9 * kx, y * wb.k]));
     const hand = P(J.haM);
     const nock: V = [rest[0] + (hand[0] - rest[0]) * p.draw, rest[1] + (hand[1] - rest[1]) * p.draw];
-    add(wz + 0.05, [{ mat: 'string', pts: [top, nock, low], r: 0.55, hard: true, tone: 0 }]);
+    add(sz + 0.05, [{ mat: 'string', pts: [top, nock, low], r: 0.55, hard: true, tone: 0 }]);
     if (p.draw > 0.1) {
       const [from, to] = [P([0, 0, 0]), P([64, 0, 0])];
       const tip: V = [nock[0] + to[0] - from[0], nock[1] + to[1] - from[1]]; // straight ahead
       const l = Math.max(12, Math.hypot(tip[0] - nock[0], tip[1] - nock[1]));
       const b = { x: nock[0], y: nock[1], rot: Math.atan2(tip[0] - nock[0], tip[1] - nock[1]) };
-      add(wz + 0.08, [
+      add(sz + 0.08, [
         { mat: 'wood', pts: [[0, 0], [0, l - 6]], r: 1, tone: 3 },
         { mat: 'steel', pts: [[-3, l - 7], [0, l], [3, l - 7]], hard: true, bevel: 2 },
         { mat: 'white', pts: [[0, 1], [0, 8]], r: [2.4, 1.2] },
