@@ -2,8 +2,6 @@
 
 Read this file before you write game code. [ADR 0002](../adr/0002-rules-calculate-at-once-view-plays-back.md) and [ADR 0003](../adr/0003-content-folders-with-data-and-functions.md) give the reasons.
 
-The bootstrap ticket ([JK-29](https://linear.app/justkile/issue/JK-29/bootstrap-the-game-project-setup-module-skeleton-checks)) creates this structure. Until it is done, the folders and commands in this file do not exist.
-
 ## Layers
 
 The game is one npm package. Each layer is a folder in `src/`.
