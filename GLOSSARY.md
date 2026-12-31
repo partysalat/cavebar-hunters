@@ -24,6 +24,14 @@ _Avoid_: Quest Ingredient, key item, loot
 One of the four playable characters who own the Cavebar.
 _Avoid_: Caveman, viking, character, party member
 
+**Tribe**:
+One of the four peoples of the world: Mountain, Coast, Steppe and Forest. Each Hero comes from a different one.
+_Avoid_: Clan, people, nation, village
+
+**Spirit**:
+A dead person who stayed because of something small and unfinished. Only shamans hear Spirits.
+_Avoid_: Ghost, soul, undead
+
 **Party**:
 The four Heroes as one group on a Hunt.
 _Avoid_: Team, squad
@@ -33,7 +41,7 @@ One trip from the Cavebar through the Wilds into a Lair and back. It is the main
 _Avoid_: Run, mission, expedition, raid
 
 **Wilds**:
-The outdoor land between the Cavebar and the Lairs.
+The outdoor land between the Cavebar and the Lairs. It lies between the lands of the four Tribes and belongs to none of them.
 _Avoid_: Open world, overworld, map
 
 **Lair**:

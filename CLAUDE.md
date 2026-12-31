@@ -23,3 +23,7 @@ Single-context: one `GLOSSARY.md` and `docs/adr/` at the repo root. See `docs/ag
 ### Architecture
 
 Layers, modules, import rules, content folders and tests. Read `docs/agents/architecture.md` before you write game code.
+
+### World
+
+The land, the Tribes, the backstory of the Cavebar, the tone and the questions that stay open. Read `docs/world.md` before you write a Quest, a dialogue, a name or other game text.
