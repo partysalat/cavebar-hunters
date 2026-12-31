@@ -64,6 +64,18 @@ _Avoid_: Block, parry, evade
 One fight between the Party and one or more Dinos.
 _Avoid_: Battle, fight, combat
 
+**Downed**:
+The state of a Hero with no health left. He lies on the ground and loses his turns until another Hero or any healing gets him up.
+_Avoid_: Dead, knocked out, unconscious
+
+**Advantage**:
+A roll of two d20 that keeps the better one. A Hero gets it when he attacks a Dino from behind.
+_Avoid_: Flank bonus, bonus roll
+
+**Disadvantage**:
+A roll of two d20 that keeps the worse one. It cancels out with Advantage.
+_Avoid_: Penalty, malus
+
 **Surprise**:
 The state of Dinos that the Party attacks before they see it. They lose their first turn in the Encounter.
 _Avoid_: Ambush, sneak attack, first strike
