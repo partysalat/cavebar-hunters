@@ -13,8 +13,12 @@ A person who visits the Cavebar and can give the Heroes Quests.
 _Avoid_: Customer, patron, client, visitor
 
 **Quest**:
-A task a Guest gives the Heroes, usually to bring back certain Ingredients, with a reward.
+A task a Guest gives the Heroes: bring back what a certain dish or drink needs, for a reward. Most Quests need Quest Items, and some need a high-quality Ingredient.
 _Avoid_: Mission, job, order, request, contract
+
+**Quest Item**:
+A special food item that exists for one Quest only. It appears in a Lair while that Quest is active, and it is not an Ingredient.
+_Avoid_: Quest Ingredient, key item, loot
 
 **Hero**:
 One of the four playable characters who own the Cavebar.
