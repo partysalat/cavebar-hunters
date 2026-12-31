@@ -1,0 +1,7 @@
+{
+  // The layers without browser types: here `document` is an error.
+  "extends": "./tsconfig.json",
+  "compilerOptions": { "lib": ["ES2023"], "types": [] },
+  "include": ["src/game", "src/draw", "src/content", "starts"],
+  "exclude": ["**/*.test.ts"] // Vitest brings its own browser types. tsconfig.json checks the tests.
+}
