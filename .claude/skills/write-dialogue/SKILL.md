@@ -11,7 +11,7 @@ Work on one whole Quest at a time, with all its parts. Put short lines in passin
 
 ## 1. Collect the facts
 
-Read `docs/world.md`, `GLOSSARY.md`, `docs/agents/quests.md` and the decisions of the ticket. Also read the approved English texts in `src/content/{quests,guests,scenes}/*/texts.ts`.
+Read `docs/world.md`, `docs/characters.md`, `GLOSSARY.md`, `docs/agents/quests.md` and the decisions of the ticket. Also read the approved English texts in `src/content/{quests,guests,scenes}/*/texts.ts`.
 
 Write a brief in your scratchpad: the speakers and their characters, what happens, and what each conversation must tell the player.
 
