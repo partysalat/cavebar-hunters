@@ -1,2 +1,2 @@
-// Stored Ingredients, recipes, upgrades
+// Stored Ingredients, Dishes, upgrades
 export {};
