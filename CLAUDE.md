@@ -26,8 +26,8 @@ Layers, modules, import rules, content folders and tests. Read `docs/agents/arch
 
 ### Quests and text
 
-The files of a Quest, dialogue in Ink, English and German text, preview and checks. Read `docs/agents/quests.md` before you write a Quest, a dialogue or other game text.
+The files of a Quest, how it must fit the other Quests, dialogue in Ink, English and German text, preview and checks. Read `docs/agents/quests.md` before you write a Quest, a dialogue or other game text.
 
-### World
+### World and characters
 
-The land, the Tribes, the backstory of the Cavebar, the tone and the questions that stay open. Read `docs/world.md` before you write a Quest, a dialogue, a name or other game text.
+`docs/world.md` has the land, the Tribes, the backstory of the Cavebar, the tone and the questions that stay open. `docs/characters.md` has the Heroes and Guests and how each one speaks. Read both before you write a Quest, a dialogue, a name or other game text.

@@ -1,6 +1,6 @@
 # World
 
-This file holds the facts about the world of Cavebar Hunters. Read it before you write a Quest, a dialogue, a name or other game text. For the terms, see `GLOSSARY.md`.
+This file holds the facts about the world of Cavebar Hunters. Read it before you write a Quest, a dialogue, a name or other game text. For the terms, see `GLOSSARY.md`. For the Heroes and Guests and how they speak, see [characters.md](characters.md).
 
 If a new text needs a fact that is not here, ask the user. Do not invent it.
 
@@ -31,33 +31,6 @@ There is no war. The Tribes trade, but they avoid each other in all other matter
 - **The payment.** There is no money. Guests pay with a tool, a favor or a good story.
 - **The first bar.** The Heroes are sure that they invented the bar, and they tell everyone. Do not mention other bars.
 
-## The Guests
-
-All NPCs of the slice are Guests. They are in the Cavebar, in front of it, or on the path in the Wilds.
-
-These Guests give Quests. The Hero who makes the Dish speaks with them.
-
-| Guest | Tribe | Hero | Character |
-|-|-|-|-|
-| Granny Ash | Steppe | Tikk | She has no teeth left. She wants to sit down to eat, but she does not admit it. |
-| Pebble | Mountain | Borr | A huge and shy stone hauler. He leaves no leftovers and is still hungry, but he does not say it. |
-| Sella | Coast | Ulf | She knows the small, true versions of the stories of Ulf. |
-| Mulch | Forest | Orm | A Spirit. He died in the middle of a complaint and never finished it. |
-| The Stranger | Unknown | All, and Borr answers | They speak in short, calm and friendly sentences. Each Hero is sure that they come from another Tribe. |
-
-- The player always sees Mulch faintly. Only Orm sees and hears him. The other Heroes react only to the half of Orm.
-- After Quest 4, Mulch has a seat and a drink. He stays and complains about the seat.
-- The Stranger knows small things that they should not know, and never explains them. They do not look very old.
-
-These Guests give no Quests. Each one has a running joke.
-
-| Guest | Tribe | Running joke |
-|-|-|-|
-| Dash | Steppe | A messenger who never stops. They talk only while they walk past. |
-| Pip | Steppe | The grandchild of Granny Ash. They tell the stories of Ulf again, and make them even bigger. |
-| Flint and Merle | Mountain and Coast | They argue about food in front of the door. Inside, they sit together in peace. |
-| Nettle | Forest | They find every drink much too young. |
-
 ## The place before the Cavebar
 
 - The friends found a ring of old fire stones, much too big for one family.
@@ -74,6 +47,14 @@ These Guests give no Quests. Each one has a running joke.
 - Nobody else goes into the Sunken Larder on purpose. The Heroes call it their pantry.
 - Before the game starts, the Heroes know it only from its upper edge. They do not know the tunnel that leads down. They know Old Grumblegut only by the sound of his stomach.
 - There is one Old Grumblegut. The Party fights him one time, at the end of the slice.
+
+| Name | German name |
+|-|-|
+| Nest-Nicker | Nestmopser |
+| Capskull | Dickschädel |
+| Honeyback | Honigbuckel |
+| Old Grumblegut | Der alte Knurrwanst |
+| The Sunken Larder | Die versunkene Speisekammer |
 
 ## Spirits
 

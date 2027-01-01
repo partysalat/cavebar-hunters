@@ -1,8 +1,11 @@
 # Quests and dialogue
 
-Read this file before you write or change a Quest, a dialogue or other game text. [ADR 0004](../adr/0004-quests-are-data-dialogue-is-ink.md) gives the reasons. Read `docs/world.md` for the facts about the world.
+Read this file before you write or change a Quest, a dialogue or other game text. [ADR 0004](../adr/0004-quests-are-data-dialogue-is-ink.md) gives the reasons. Read [world.md](../world.md) for the facts about the world, and [characters.md](../characters.md) for the voice of each Hero and Guest.
 
-Use the skill `/write-dialogue` to write or change dialogue. It has the steps from the draft to the approved German text.
+This file has the format and the standards. Two skills have the steps:
+
+- `/write-quest` creates a whole Quest, from the idea to the preview.
+- `/write-dialogue` writes or changes dialogue, from the draft to the approved German text.
 
 This file describes the decided format. The code for it does not exist yet.
 
@@ -33,6 +36,7 @@ src/content/scenes/cliffs/
 
 ```ts
 export const rules: QuestRules = {
+  idea: 'Pebble is still hungry, but he is too polite to say it.',
   opens: 'start',
   guest: pebble,
   goal: {
@@ -46,6 +50,7 @@ export const rules: QuestRules = {
 
 | Field | Value |
 |-|-|
+| `idea` | One English sentence with the problem of the Guest and the joke. Only tools and agents read it, never the player. |
 | `opens` | `'start'`, or an imported Scene. The Quest then opens when the Party next comes home after this Scene. |
 | `guest` | The imported Guest |
 | `goal` | See the next table |
@@ -63,6 +68,25 @@ export const rules: QuestRules = {
 - Do not add a general language for conditions.
 - Import each Guest, Dino, Ingredient, place and Scene. Do not write its ID as text.
 - If something else waits for a Quest, let it refer to the Quest. For example, the rockfall opens only while the Quest for the Golden Rib is active. If the player says "later", it stays closed.
+
+## Fit with the other Quests
+
+These rules have no exception, and `npm run check` must test them:
+
+- Each Dish and each Quest Item belongs to one Quest only.
+- A Guest has a maximum of one Quest that opens at the same moment.
+
+Answer these questions for each new Quest. The user decides if an answer is good enough.
+
+| Question | Good answer |
+|-|-|
+| Is the `idea` or the joke too similar to another Quest? | The Guest has a different problem, and the joke has a different reason. |
+| Does a fact conflict with another Quest, `world.md` or `characters.md`? | No. Each new fact has the approval of the user. |
+| Which Heroes make the Dishes of the Quests that open together? | Different Heroes |
+| Where do these Quests send the Party? | To different sources: another Dino, or another place and Role |
+| Is the reward fair? | The same XP as the Quests that open at the same moment, and a maximum of one special reward |
+
+To compare, read `rules.ts` and the English texts of all Quests. At about 20 Quests this becomes too much. Then add a command `npm run quests` that prints one table of all Quests from their data.
 
 ## Dialogue in Ink
 
@@ -106,6 +130,8 @@ export const texts = {
 - Write a maximum of 90 characters for each bubble, in each language.
 - Write the German text after the user approves the English text. Until then, leave `de` out, and the game shows English.
 - Write the German text freely. Do not translate word by word.
+- In German, everyone says "du" to one person and "ihr" to a group, never "Sie".
+- Use the German names in `characters.md` and `world.md`. For a new name with a meaning, suggest a German name to the user. A name that is only a sound stays the same.
 - If you change one language, check the other.
 - Only `view` knows the language. State and events hold the ID of the folder and the key.
 
@@ -151,7 +177,7 @@ Three handwritten start points give the state of the Heroes. Each one continues 
 | Ink compiler | A jump to a missing part, and a conversation without an end |
 | Dialogue | A missing part, an unknown speaker, expression or ID, more than one choice, a choice without 2–3 answers, a Hero who answers a Guest that he cannot hear |
 | Texts | A key without an English text, a text that nobody uses, a bubble with more than 90 characters |
-| Quests | The same name for two Quest Items, a Scene in `opens` that has played in none of the three start points |
+| Quests | A missing `idea`, the same name for two Dishes or two Quest Items, a Guest with two Quests that open at the same moment, a Scene in `opens` that has played in none of the three start points |
 | Test run | A conversation that fails with one of its answers, a Quest that does not go from `offered` to `done` |
 
 A missing German text is only a warning. Make it an error before the release.
