@@ -1,6 +1,7 @@
 // PROTOTYPE - throwaway (JK-35). Just enough rules from the ticket "Hero combat kits" to judge the controls.
 import type { Drawn } from '../../src/draw/index.ts';
 import type { V } from './input.ts';
+import type { Goal } from './acts.ts';
 import type { Rules } from './moves.ts';
 import { D, ROCKS, W } from './stage.ts';
 
@@ -85,6 +86,10 @@ export const fx = {
   attack: null! as (u: Unit, t: Unit, hit: () => void | Promise<void>, roll: Roll, o: { stays: boolean; thrown: boolean; spot: boolean }) => Promise<void>,
   pop: null! as (u: V, text: string, color?: string) => void,
   daring: null! as (u: Unit, a: Ability, t: Unit, rules: Rules) => Promise<void>,
+  act: null! as (u: Unit, a: Ability, goal: Goal, effect: (t: Unit) => void | Promise<void>) => Promise<void>, // an ability that is not an attack
+  glad: null! as (t: Unit) => void, // healing
+  burst: null! as (at: V) => void, // a Spike Trap snaps
+  munch: null! as (u: Unit) => Promise<void>, // a Dino eats the Bait
   turn: null! as () => void,
 };
 export async function wait(s: number) { while (s > 0) s -= await fx.frame(); }
@@ -189,7 +194,7 @@ function hurt(t: Unit, n: number, why: string) {
   say(`${t.name}: −${n} (${why})`);
   if (!t.hp) say(t.side === 'hero' ? `${t.name} is Downed` : `${t.name} is beaten`);
 }
-const heal = (t: Unit, n: number) => { t.hp = Math.min(t.max, t.hp + n); fx.pop(t, `+${n}`, '#80ff90'); say(`${t.name}: +${n}`); };
+const heal = (t: Unit, n: number) => { t.hp = Math.min(t.max, t.hp + n); fx.glad(t); fx.pop(t, `+${n}`, '#80ff90'); say(`${t.name}: +${n}`); };
 export async function strike(a: Unit, t: Unit, dice: [number, number, number], range: number, why: string, then?: () => Promise<void> | void, pushes = false) {
   if (t.st.guard && t.st.guard.hp > 0) { const b = t.st.guard; t.st.guard = undefined; fx.pop(b, 'Step In!', '#ffd070'); t = b; }
   face(a, t);
@@ -271,7 +276,7 @@ export function thrownTo(u: Unit, t: Unit, dir: V, m: number): V {
 async function sprung(u: Unit) {
   const i = u.side === 'dino' ? g.traps.findIndex((t) => gap(t, u) < 0.5 + u.r * 0.6) : -1;
   if (i < 0) return false;
-  g.traps.splice(i, 1);
+  fx.burst(g.traps.splice(i, 1)[0]);
   fx.pop(u, 'Spike Trap!', '#ffb040');
   hurt(u, roll([2, 6, 3]), 'Spike Trap');
   await wait(0.5);
@@ -320,18 +325,18 @@ export async function use(u: Unit, a: Ability, t?: Unit, p?: V) {
   const from = { x: u.x, z: u.z };
   const away = () => ({ x: t!.x - from.x, z: t!.z - from.z });
   if (a.presses) await daring(u, a, t!);
-  else if (a.id === 'dash') { g.moveLeft += u.move * (u.st.half ? 0.5 : 1); fx.pop(u, 'Dash!', '#80d0ff'); }
-  else if (a.id === 'help') { t!.hp = Math.round(t!.max / 4); fx.pop(t!, 'Up!', '#80ff90'); }
-  else if (a.id === 'snack') { g.snacks--; heal(t!, roll(a.dice!)); }
-  else if (a.id === 'round') { g.rounds--; for (const h of alive('hero')) if (edge(u, h) <= a.range) heal(h, roll(a.dice!)); }
-  else if (a.id === 'taunt') for (const e of alive('dino')) { if (edge(u, e) <= a.range) { e.st.taunt = u; fx.pop(e, '!', '#ff6050'); } }
+  else if (a.id === 'dash') await fx.act(u, a, { to: [u] }, () => { g.moveLeft += u.move * (u.st.half ? 0.5 : 1); fx.pop(u, 'Dash!', '#80d0ff'); });
+  else if (a.id === 'help') await fx.act(u, a, { to: [t!] }, (h) => { h.hp = Math.round(h.max / 4); fx.pop(h, 'Up!', '#80ff90'); fx.glad(h); });
+  else if (a.id === 'snack') { g.snacks--; await fx.act(u, a, { to: [t!] }, (h) => heal(h, roll(a.dice!))); }
+  else if (a.id === 'round') { g.rounds--; await fx.act(u, a, { to: alive('hero').filter((h) => edge(u, h) <= a.range) }, (h) => heal(h, roll(a.dice!))); }
+  else if (a.id === 'taunt') await fx.act(u, a, { to: alive('dino').filter((e) => edge(u, e) <= a.range) }, (e) => { e.st.taunt = u; fx.pop(e, '!', '#ff6050'); });
   else if (a.id === 'multi') for (const e of alive('dino')) { if (edge(u, e) <= a.range) await strike(u, e, a.dice!, a.range, a.name); }
-  else if (a.id === 'stepin') { t!.st.guard = u; fx.pop(t!, 'protected', '#ffd070'); }
-  else if (a.id === 'smoke') { t!.st.smoke = true; fx.pop(t!, 'Smoke', '#c0c0ff'); }
-  else if (a.id === 'bait') { t!.st.bait = p; fx.pop(t!, 'Bait!', '#ffb040'); }
-  else if (a.id === 'trap') { g.traps.push(p!); if (g.traps.length > 2) g.traps.shift(); await wait(0.3); }
-  else if (a.id === 'hop') { const s = { x: u.x, z: u.z }; for (let k = 0; k < 1; ) { k = Math.min(1, k + (await fx.frame()) * 3); u.x = s.x + (p!.x - s.x) * k; u.z = s.z + (p!.z - s.z) * k; u.lift = Math.sin(k * Math.PI) * 1.2; } u.lift = 0; }
-  else if (a.id === 'shove') { u.off = { x: away().x * 0.25, z: away().z * 0.25 }; const ok = Math.random() < 0.6; fx.pop(t!, ok ? 'Shove!' : 'holds', ok ? '#80d0ff' : '#c0c0c0'); if (ok) await slide(t!, away(), a.push!); u.off = { x: 0, z: 0 }; }
+  else if (a.id === 'stepin') await fx.act(u, a, { to: [t!] }, (h) => { h.st.guard = u; fx.pop(h, 'protected', '#ffd070'); });
+  else if (a.id === 'smoke') await fx.act(u, a, { to: [t!] }, (h) => { h.st.smoke = true; });
+  else if (a.id === 'bait') await fx.act(u, a, { to: [t!], at: p }, (e) => { e.st.bait = p; fx.pop(e, 'Bait!', '#ffb040'); });
+  else if (a.id === 'trap') await fx.act(u, a, { to: [], at: p }, () => { g.traps.push(p!); if (g.traps.length > 2) g.traps.shift(); });
+  else if (a.id === 'hop') await fx.act(u, a, { to: [], at: p }, () => {});
+  else if (a.id === 'shove') { const ok = Math.random() < 0.6; await fx.act(u, a, { to: [t!], ok }, (e) => { fx.pop(e, ok ? 'Shove!' : 'holds', ok ? '#80d0ff' : '#c0c0c0'); if (ok) return slide(e, away(), a.push!); }); }
   else await strike(u, t!, a.dice!, a.range, a.name, async () => {
     if (a.push) await slide(t!, away(), a.push);
     if (a.id === 'bola') { t!.st.root = true; fx.pop(t!, 'held', '#ffb040'); }
@@ -392,7 +397,7 @@ async function dinoTurn(u: Unit) {
   let left = u.st.root ? 0 : u.move;
   if (u.st.bait && left) {
     const p = pathTo(field(u, left), u.st.bait, u);
-    if (p) { left -= long(p); if (!(await walkPath(u, p, 6))) left = 0; }
+    if (p) { left -= long(p); if (!(await walkPath(u, p, 6))) left = 0; else { u.st.bait = undefined; await fx.munch(u); } }
   }
   u.st.bait = undefined;
   const near = alive('hero').sort((a, b) => edge(u, a) - edge(u, b))[0];

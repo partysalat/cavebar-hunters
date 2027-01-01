@@ -140,18 +140,18 @@ export function picture(key: string, make: () => Drawn): Pic | null {
 export const drawing = () => open;
 const quad = new THREE.PlaneGeometry(1, 1).translate(0.5, 0.5, 0);
 const empty = pixelTexture(new Uint8Array(4), 1, 1, true);
-export function createSprite(shadow = true) {
+export function createSprite(shadow = true, glows = false) {
   const [color, normal] = [texture(empty), texture(empty)];
   const flat = { colorNode: color, alphaTest: 0.5, side: THREE.DoubleSide, shadowSide: THREE.DoubleSide };
-  const body = new THREE.Mesh(quad, Object.assign(new THREE.MeshLambertNodeMaterial(), flat, { normalNode: normalMap(normal, uniform(new THREE.Vector2(0.45, 0.45))) }));
+  const body = new THREE.Mesh(quad, glows ? Object.assign(new THREE.MeshBasicNodeMaterial(), flat) : Object.assign(new THREE.MeshLambertNodeMaterial(), flat, { normalNode: normalMap(normal, uniform(new THREE.Vector2(0.45, 0.45))) }));
   const shade = new THREE.Mesh(quad, Object.assign(new THREE.MeshLambertNodeMaterial(), flat, { colorWrite: false, depthWrite: false }));
   shade.castShadow = true;
   const [front, sunny] = [body, shade].map((m) => { const g = new THREE.Group(); g.add(m); g.visible = false; scene.add(g); return g; });
   sunny.rotation.copy(TO_SUN);
   let low = 0;
   return {
-    /** push = meters to the camera: it covers what is there, but does not move on the screen. Without a finished picture, the old one stays. */
-    show(key: string, make: () => Drawn, at: V, { y = 0, push = 0, lie = false, plane = [0, 0] as readonly [number, number] } = {}) {
+    /** lie = radians that the picture turns over. push = meters to the camera: it covers what is there, but does not move on the screen. Without a finished picture, the old one stays. */
+    show(key: string, make: () => Drawn, at: V, { y = 0, push = 0, lie = 0, plane = [0, 0] as readonly [number, number] } = {}) {
       const p = picture(key, make);
       if (p) {
         [color.value, normal.value] = [p.color, p.normal];
@@ -162,9 +162,9 @@ export function createSprite(shadow = true) {
       const k = (push * Math.cos(TILT) + low / Math.tan(TILT)) / cam.dist; // what is drawn below the feet must not go into the ground
       front.position.set(at.x, 0.05 + y, at.z).lerp(camera.position, k);
       front.scale.setScalar(1 - k);
-      front.rotation.set(-TILT, THREE.MathUtils.degToRad(cam.turn), lie ? 1.4 : 0, 'YXZ');
+      front.rotation.set(-TILT, THREE.MathUtils.degToRad(cam.turn), lie, 'YXZ');
       sunny.position.set(at.x, 0.05, at.z); // the shadow stays on the ground
-      sunny.rotation.z = lie ? 1.4 : 0;
+      sunny.rotation.z = lie;
     },
     hide: () => { front.visible = sunny.visible = false; },
     remove: () => { scene.remove(front, sunny); },

@@ -4,6 +4,7 @@ import { DINO_ANIMS, dinoPoseAt, HERO_ANIMS, heroPoseAt, HEROES, placeDino, plac
 import type { HeroId } from '../../src/game/index.ts';
 import { active, dodgeTo, free, fx, g, ready, startGame, strike, thrownTo, use, type Unit } from './game.ts';
 import { glyph, inp } from './input.ts';
+import { showThings } from './acts.ts';
 import { daring } from './moves.ts';
 import { attack, DINOS, snap, WEAPON } from './scene.ts';
 import { cam, createSprite, ground, moveCamera, onScreen, render, startStage } from './stage.ts';
@@ -36,7 +37,7 @@ function showUnits(time: number, dt: number) {
     if (!s) sprites.set(u.id, (s = createSprite()));
     u.shake = Math.max(0, u.shake - dt);
     const at = { x: u.x + u.off.x + (u.shake > 0 ? (Math.floor(time * 24) % 2 ? 0.04 : -0.04) : 0), z: u.z + u.off.z };
-    s.show(...pictureOf(u, time), at, { y: u.lift, push: u.push, lie: !u.hp && !u.act, plane: u.plane });
+    s.show(...pictureOf(u, time), at, { y: u.lift, push: u.push, lie: u.hp || u.act ? 0 : Math.cos((u.heading * Math.PI) / 180) < -0.01 ? -1.4 : 1.4, plane: u.plane });
   }
 }
 
@@ -174,7 +175,6 @@ async function main() {
     go.forEach((r) => r(dt));
     queueMicrotask(() => queueMicrotask(() => {
       ground.clear();
-      for (const t of g.traps) { ground.ring(t, 0.5, '#ffb040', 0.1, [0.12, 0.1], '#00000060'); for (let i = 0; i < 6; i++) ground.line([{ x: t.x + Math.cos(i) * 0.1, z: t.z + Math.sin(i) * 0.1 }, { x: t.x + Math.cos(i * 1.05) * 0.4, z: t.z + Math.sin(i * 1.05) * 0.4 }], '#e0e0e0', 0.06); }
       const u = active();
       Object.assign(ui, { sel: undefined, cost: 0, label: undefined, note: '' });
       if (u && !u.act && !u.off.x && !u.off.z) ground.ring(u, u.r + 0.12, u.side === 'hero' ? '#ffffff' : '#ff8070', 0.1);
@@ -186,6 +186,7 @@ async function main() {
       document.body.style.cursor = !u || g.busy || u.side === 'dino' ? 'default' : ui.label?.bad ? 'not-allowed' : ui.label ? 'pointer' : 'default';
       if (u?.side === 'dino' && !u.act) cam.want = { x: u.x, z: u.z };
       moveCamera(dt);
+      showThings(now / 1000, dt);
       showUnits(now / 1000, dt);
       showHud(dt);
       render();

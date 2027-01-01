@@ -127,6 +127,12 @@ const SPIRIT: HeroMove = {
   ],
 };
 
+/** Where a hand is on the picture, in meters from the feet: to the right, and up. paO = the off hand, paM = the main hand */
+export function handAt(who: Armed, pose: HeroPose, yaw: number, hand: 'paO' | 'paM' = 'paO'): [number, number, number] { // third = how far it is in front of the body, in units
+  const [c, q] = [Math.cos((yaw * Math.PI) / 180), Math.sin((yaw * Math.PI) / 180)], J = joints(pose, who.weapon.hold, BUILDS[who.hero.build].shoulder)[hand], depth = J[0] * q + J[2] * c;
+  return pose.flip ? [Math.abs(c) * Math.sign(c || 1) * 0.75, 0.3, 9] : [(J[0] * c - J[2] * q) / UNITS, (J[1] - depth * 0.3) / UNITS, depth];
+}
+
 // ---------- Player ----------
 interface Seg {
   h: Clip<HeroPose>; d: Clip<DinoPose>;
@@ -171,8 +177,7 @@ export async function daring(u: Unit, a: Ability, t: Unit, rules: Rules) {
     if (!walk) t.push = 0;
     // rope from the left hand to the tail
     if (now.rope > 0) {
-      const y = snap(now.heroYaw + cam.turn), [c, q] = [Math.cos((y * Math.PI) / 180), Math.sin((y * Math.PI) / 180)], J = joints(h.pose, who.weapon.hold, BUILDS[who.hero.build].shoulder).paO, depth = J[0] * q + J[2] * c;
-      const f = h.pose.flip ? [Math.abs(c) * Math.sign(c || 1) * 0.75, 0.3] : [(J[0] * c - J[2] * q) / UNITS, (J[1] - depth * 0.3) / UNITS], hand = { at: plus(u, u.off), x: f[0], y: f[1] + u.lift };
+      const f = handAt(who, h.pose, snap(now.heroYaw + cam.turn)), hand = { at: plus(u, u.off), x: f[0], y: f[1] + u.lift };
       const tail = inPicture('tail3', [0, 0, 0]);
       if (now.rope < 1) { const w = s * 15; rope.swing(hand, w); }
       else rope.show(hand, { at: t, x: tail[0], y: tail[1] + t.lift }, now.rope > 1.5 ? 0 : 0.5, 0.2);
