@@ -10,7 +10,7 @@ Run `npm run dev` in the repo root. Open `/prototypes/opening-scene/?variant=A`.
 | B | The camera of the game all the time. The roof opens | Board on ropes | Wait for a press | 9 s |
 | C | Behind Granny Ash, through the door, then cuts | Cave painting next to the Hero | Continue alone | 13 s |
 | D | Fast and low through the door, a cut, then whip pans with the camera of the game | After his line the time stops: the Hero as a cut-out, his name on a band in his color | Continue alone | 6 s |
-| E | The flight of C. Then no cut: low in front of each Hero. It climbs to the camera of the game for Granny Ash | As D | Continue alone | 13 s |
+| E | Calm behind Granny Ash, then fast past her and through the door. No cut: low in front of each Hero. It climbs to the camera of the game for Granny Ash | As D | Continue alone | 8 s |
 
 In D and E, Space ends a freeze early.
 

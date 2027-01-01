@@ -1,5 +1,5 @@
 // PROTOTYPE - throwaway (JK-40). Question: how does the opening scene look, with its camera flight and the cards of the Heroes?
-// Five versions on one page: ?variant=A|B|C|D|E. Each part can also be mixed: &cam=A|B|C|D|E &card=A|B|C|D &press=wait|alone &flight=6|9|13 &bars=on|off.
+// Five versions on one page: ?variant=A|B|C|D|E. Each part can also be mixed: &cam=A|B|C|D|E &card=A|B|C|D &press=wait|alone &flight=6|8|9|13 &bars=on|off.
 import { blinks, mouthFor, type Expr } from '../../src/draw/index.ts';
 import { drawing, HIGH, NAME, stopped, type Seen } from './cast.ts';
 import { BEATS, buildRail, camAt, CAMS, Clock, crash, FREEZE, homeCam, LEAVE, ROOM, setScreen, SPOT, type CamId, type Who } from './script.ts';
@@ -13,13 +13,13 @@ const VARIANTS: Record<CamId, Mix & { name: string }> = {
   B: { name: 'The roof opens, board on ropes', cam: 'B', card: 'B', press: 'wait', flight: '9', bars: 'off' },
   C: { name: 'Behind Granny Ash, cave painting', cam: 'C', card: 'C', press: 'alone', flight: '13', bars: 'on' },
   D: { name: 'Say it, freeze, name', cam: 'D', card: 'D', press: 'alone', flight: '6', bars: 'on' },
-  E: { name: 'Behind Granny Ash, freeze, name', cam: 'E', card: 'D', press: 'alone', flight: '13', bars: 'on' },
+  E: { name: 'Behind Granny Ash, freeze, name', cam: 'E', card: 'D', press: 'alone', flight: '8', bars: 'on' },
 };
 const CHOICES: [keyof Mix, string, [string, string][]][] = [
   ['cam', 'Camera', Object.entries(CAMS()).map(([k, c]) => [k, `${k}: ${c.name}`])],
   ['card', 'Card', Object.entries(CARDS).map(([k, n]) => [k, `${k}: ${n}`])],
   ['press', 'Bubbles', [['wait', 'Wait for a press'], ['alone', 'Continue alone']]],
-  ['flight', 'Flight', [['6', '6 s'], ['9', '9 s'], ['13', '13 s']]],
+  ['flight', 'Flight', [['6', '6 s'], ['8', '8 s'], ['9', '9 s'], ['13', '13 s']]],
   ['bars', 'Black bars', [['on', 'On'], ['off', 'Off']]],
 ];
 let variant = (url.searchParams.get('variant') ?? 'A').toUpperCase() as CamId;

@@ -45,25 +45,32 @@ interface Flight {
   flight: [t: number, ...Step][]; // seconds from the start
   shots: { travel: number; from: Step; to?: Step; cut?: boolean }[]; // one for each bubble. `to` = a slow move while the Hero speaks
   out: number; // seconds to the normal camera at the end
-  ash: 'late' | 'led'; // Granny Ash comes in at the end, or the camera follows her from the start
+  ash: 'late' | 'led' | 'ahead'; // ahead = led, at the speed of a walk for each length of the flight. Granny Ash comes in at the end, or the camera follows her from the start
 }
 /** In front of a Hero, low, at the height of his chest. One sprite pixel is a whole number of screen pixels here too. */
 const low = (x: number, z: number, turn: number): Step => {
   const h = screen / SPRITE_PIXELS;
   return [x, 1.35, z, 12, turn, far(h / Math.max(1, Math.round(h / 3.9)), 36), 36];
 };
-/** E = the flight of C. Inside there is no cut: the camera stays low in front of each Hero, and climbs when Granny Ash comes in. */
+/** E = behind Granny Ash as in C, but calm first and then fast: past her, through the door, up to Borr. Inside there is no cut: the camera stays low in front of each Hero, and climbs when Granny Ash comes in. */
 export const CAMS = (): Record<CamId, Flight> => {
   const all = shots();
   return { ...all, E: {
-    name: 'Behind Granny Ash, then low in front of each Hero', flight: all.C.flight, out: 1.2, ash: 'led',
+    name: 'Behind Granny Ash, then low in front of each Hero', out: 1, ash: 'ahead',
+    flight: [
+      [0, pathX(34), 3, 34, 24, -16, 28, 36],
+      [2.6, pathX(19), 1.6, 19, 20, -8, 11, 36],
+      [5.5, pathX(13), 1.5, 13, 14, 4, 8.5, 36],
+      [7, 1, 1.5, 5, 10, 0, 7, 36],
+      [8, -0.4, 1.4, -1, 10, 3, 5.6, 36],
+    ],
     shots: [
-      { travel: 1, from: low(-1.3, -1.6, 2), to: low(-1.4, -1.6, 0) },
+      { travel: 0.5, from: low(-1.3, -1.6, 2), to: low(-1.4, -1.6, 0) },
       { travel: 0.5, from: low(-4.2, -1.7, 14), to: low(-4.2, -1.7, 10) },
       { travel: 0.6, from: low(4.2, 0.9, -48), to: low(4.2, 0.9, -44) },
       { travel: 0.5, from: low(3.4, -2.4, -30), to: low(3.4, -2.4, -26) },
       { travel: 0.6, from: low(-1.4, -1.6, 4), to: low(-1.4, -1.6, 0) },
-      { travel: 2, from: game(-0.1, -0.1) },
+      { travel: 1.3, from: game(-0.1, -0.1) },
     ],
   } };
 };
@@ -196,9 +203,10 @@ export function buildRail(id: CamId, flightSeconds: number): Rail {
   keys.push({ t: end, ...homeCam(SPOT.borr.x, SPOT.borr.z) });
   const inside = { x: 1.1, z: 0.9 };
   const at = (time: number, z: number) => ({ t: time, x: pathX(z), z });
+  const inFront = Array.from({ length: 7 }, (_, i) => at(flightSeconds * 0.675 * (i / 6), 9 + 1.38 * flightSeconds * (1 - i / 6)));
   const ash = c.ash === 'late'
     ? [{ t: close[4] - 1.4, x: 1, z: 7.5 }, { t: close[4] + 0.4, x: 1, z: 3.6 }, { t: open[5] + 0.6, ...inside }]
-    : [at(0, 27), ...[23, 20, 17, 14, 11.5, 9].map((z, i) => at((flightSeconds * (i + 1)) / 8.4, z)), { t: flightSeconds * 0.8, x: 3.1, z: 6.6 }, { t: close[4] - 2, x: 3, z: 6.5 }, { t: close[4] - 0.6, x: 1.1, z: 5.2 }, { t: open[5] + 0.9, ...inside }]; // she waits next to the door and listens
+    : [...(c.ash === 'ahead' ? inFront : [at(0, 27), ...[23, 20, 17, 14, 11.5, 9].map((z, i) => at((flightSeconds * (i + 1)) / 8.4, z))]), { t: flightSeconds * (c.ash === 'ahead' ? 0.875 : 0.8), x: 3.1, z: 6.6 }, { t: close[4] - 2, x: 3, z: 6.5 }, { t: close[4] - 0.6, x: 1.1, z: 5.2 }, { t: open[5] + 0.9, ...inside }]; // she waits next to the door and listens
   return { keys, flight: flightSeconds, open, close, end, ash };
 }
 
