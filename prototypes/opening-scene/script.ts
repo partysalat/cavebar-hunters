@@ -39,7 +39,7 @@ const game = (x: number, z: number, high = 7.5, closer = 0, turn = 0): Step => {
   return [x - Math.sin((turn * Math.PI) / 180) * back, 1, z - Math.cos((turn * Math.PI) / 180) * back, LOOK, turn, far(h / (Math.max(1, Math.round(h / high)) + closer), 15), 15];
 };
 
-export type CamId = 'A' | 'B' | 'C';
+export type CamId = 'A' | 'B' | 'C' | 'D';
 interface Flight {
   name: string;
   flight: [t: number, ...Step][]; // seconds from the start
@@ -108,7 +108,43 @@ export const CAMS = (): Record<CamId, Flight> => ({
     out: 1.2,
     ash: 'led',
   },
+  D: {
+    name: 'Fast and low, then whip pans',
+    flight: [
+      [0, -6, 3, 62, 13, 24, 30, 38],
+      [2.4, 3, 2.3, 38, 12, -16, 15, 38],
+      [4.5, 0.2, 1.8, 17, 9, 9, 9, 38],
+      [6, 1, 1.5, 3.5, 7, 0, 6, 38],
+    ],
+    shots: [
+      { travel: 0.4, cut: true, from: game(-1.3, -2.2, 7.5, 1, 16), to: game(-1.4, -2.3, 7.5, 1, 10) },
+      { travel: 0.45, from: game(-4.3, -2.4, 7.5, 1, 24), to: game(-4.3, -2.4, 7.5, 1, 18) },
+      { travel: 0.55, from: game(4.1, 0.2, 7.5, 1, -24), to: game(4.1, 0.2, 7.5, 1, -18) },
+      { travel: 0.45, from: game(3.3, -3, 7.5, 1, -6), to: game(3.3, -3, 7.5, 1, 0) },
+      { travel: 0.5, from: game(-1.2, -2, 7.5, 1) },
+      { travel: 1.4, from: game(-0.1, -0.1) },
+    ],
+    out: 1.2,
+    ash: 'late',
+  },
 });
+
+// ---------- The freeze (card D): the Hero says his line, then the time stops ----------
+export const FREEZE = 2.3; // seconds
+export const LEAVE = 0.25; // then the picture goes back while the camera already moves on
+export const SIDE: Record<Who, 1 | -1> = { borr: 1, ulf: -1, tikk: 1, orm: -1, ash: 1 }; // the Hero stands on this side, the name on the other
+/** From any camera to a close picture of the Hero. One sprite pixel is a whole number of screen pixels again. */
+export function crash(c: Cam, who: Exclude<Who, 'ash'>, aspect: number, u: number): Cam {
+  const high = screen / SPRITE_PIXELS / Math.max(1, Math.round(screen / SPRITE_PIXELS / 3.1));
+  const [p, y, side] = [(c.pitch * Math.PI) / 180, (c.yaw * Math.PI) / 180, -SIDE[who] * 0.25 * high * aspect];
+  const to = {
+    x: SPOT[who].x - Math.sin(y) * Math.sin(p) * 1.05 + Math.cos(y) * side,
+    y: 0.08 + Math.cos(p) * 1.05,
+    z: SPOT[who].z - Math.cos(y) * Math.sin(p) * 1.05 - Math.sin(y) * side,
+  };
+  const go = (a: number, b: number) => a + (b - a) * u;
+  return { ...c, x: go(c.x, to.x), y: go(c.y, to.y), z: go(c.z, to.z), dist: c.dist ** (1 - u) * far(high, c.fov) ** u };
+}
 
 // ---------- The rail: the whole scene on one time line ----------
 export const READ = (text: string) => Math.max(1.4, text.length / 14) + 0.7; // seconds, the same rule as for lines on the way (JK-23)
@@ -131,7 +167,7 @@ export function buildRail(id: CamId, flightSeconds: number): Rail {
   c.shots.forEach((s, i) => {
     t += s.travel;
     keys.push({ t: s.cut ? t - s.travel + 0.15 : t, ...cam(s.from), cut: s.cut });
-    open.push(s.cut ? t : t - EARLY);
+    open.push(s.cut ? t : t - Math.min(EARLY, s.travel / 2));
     t = open[i] + READ(BEATS[i].text);
     keys.push({ t, ...cam(s.to ?? s.from) });
     close.push(t);
@@ -183,19 +219,33 @@ export class Clock {
   done = false;
   card: { who: Who; sec: number } | null = null;
   press: 'wait' | 'alone' = 'wait';
-  start(rail: Rail) { Object.assign(this, { rail, head: 0, rate: 1, beat: -1, talking: false, sec: 0, full: false, real: 0, done: false, card: null }); }
+  freezes = false; // card D
+  frozen: { who: Exclude<Who, 'ash'>; beat: number; sec: number; from: number } | null = null; // from = place on the rail when the time stopped
+  get held() { return !!this.frozen && this.frozen.sec < FREEZE; }
+  start(rail: Rail) { Object.assign(this, { rail, head: 0, rate: 1, beat: -1, talking: false, sec: 0, full: false, real: 0, done: false, card: null, frozen: null }); }
   get letters() { return this.full ? Infinity : Math.floor(this.sec * CPS); }
   get ready() { return this.letters >= (BEATS[this.beat]?.text.length ?? 0); }
+  /** The bubble goes. After the first line of a Hero the time stops. */
+  shut() {
+    this.talking = false;
+    const { who } = BEATS[this.beat];
+    if (!this.freezes || who === 'ash' || BEATS.findIndex((b) => b.who === who) !== this.beat) return;
+    this.frozen = { who, beat: this.beat, sec: 0, from: this.head };
+    [this.head, this.rate] = [this.rail.close[this.beat], 1];
+  }
   next() {
+    if (this.held && this.frozen!.sec > 0.5) this.frozen!.sec = FREEZE;
     if (!this.talking) return;
     if (!this.ready) this.full = true;
-    else this.talking = false;
+    else this.shut();
   }
-  skip() { Object.assign(this, { head: this.rail.end, talking: false, done: true, card: null }); }
+  skip() { Object.assign(this, { head: this.rail.end, talking: false, done: true, card: null, frozen: null }); }
   tick(dt: number) {
     if (this.card && (this.card.sec += dt) > 2.6) this.card = null;
     if (this.done) return;
     this.real += dt;
+    if (this.frozen && (this.frozen.sec += dt) > FREEZE + LEAVE) this.frozen = null;
+    if (this.held) return;
     this.sec += dt;
     const { open, close, end } = this.rail;
     const stop = this.talking ? close[this.beat] : Infinity;
@@ -203,12 +253,12 @@ export class Clock {
     const want = this.talking ? (this.press === 'wait' ? Math.min(1, Math.max(0, (stop - this.head) / 0.9)) : 1) : this.beat >= 0 && this.head < close[this.beat] ? 3.5 : 1;
     this.rate += (want - this.rate) * (1 - Math.exp(-dt * 5));
     this.head = Math.min(this.head + this.rate * dt, this.press === 'wait' ? stop : Infinity, end);
-    if (this.talking && this.press === 'alone' && this.head >= stop) this.talking = false;
+    if (this.talking && this.press === 'alone' && this.head >= stop) { this.shut(); if (this.held) return; }
     if (!this.talking && this.head >= (open[this.beat + 1] ?? Infinity)) {
       this.beat++;
       Object.assign(this, { talking: true, sec: 0, full: false });
       const { who } = BEATS[this.beat];
-      if (who !== 'ash' && BEATS.findIndex((b) => b.who === who) === this.beat) this.card = { who, sec: -0.35 };
+      if (!this.freezes && who !== 'ash' && BEATS.findIndex((b) => b.who === who) === this.beat) this.card = { who, sec: -0.35 };
     }
     if (this.head >= end) this.done = true;
   }

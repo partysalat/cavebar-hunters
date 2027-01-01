@@ -1,7 +1,7 @@
 // PROTOTYPE - throwaway (JK-40). Everything on the sharp layer above the scene: the bubble of JK-23 and three Hero cards.
-import { draw, frameOf, HEROES, heroPoseAt, HERO_ANIMS, placeHero, SPRITE_RES } from '../../src/draw/index.ts';
+import { draw, frameOf, HEROES, heroPoseAt, HERO_ANIMS, placeHero, SPRITE_PIXELS, SPRITE_RES, UNITS, type Drawn } from '../../src/draw/index.ts';
 import { WEAPON } from './cast.ts';
-import type { Who } from './script.ts';
+import { FREEZE, LEAVE, SIDE, type Who } from './script.ts';
 
 // ---------- The pixel font and the bubble, from the prototype of JK-23 ----------
 const FONT =
@@ -90,8 +90,8 @@ const FACTS: Record<Hero, { name: string; by: string; role: string; job: string 
   tikk: { name: 'Tikk', by: 'Nine-Knots', role: 'Trapper', job: 'Snack maker' },
   orm: { name: 'Orm', by: 'Old-Smoke', role: 'Shaman', job: 'Distiller' },
 };
-export type CardId = 'A' | 'B' | 'C';
-export const CARDS: Record<CardId, string> = { A: 'Plate at the lower left', B: 'Board on ropes', C: 'Cave painting next to the Hero' };
+export type CardId = 'A' | 'B' | 'C' | 'D';
+export const CARDS: Record<CardId, string> = { A: 'Plate at the lower left', B: 'Board on ropes', C: 'Cave painting next to the Hero', D: 'Freeze after the line' };
 const SEC = 2.6; // with the way in and out. It is fully visible for about two seconds.
 const figures = new Map<string, HTMLCanvasElement>();
 /** The standing figure with his weapon. `paint` = one color, as on a cave wall. */
@@ -118,7 +118,7 @@ export function figure(id: Hero, paint = false): HTMLCanvasElement {
 const soft = (u: number) => 1 - (1 - clamp(u, 0, 1)) ** 3;
 const grain = (x: number, y: number) => ((Math.imul(x * 374761 + y * 668265, 1274126177) >>> 16) & 255) / 255;
 /** One figure pixel is 2 screen pixels at 1080p, as in the game from far. A text pixel is 3. */
-export function card(c: Pen, k: number, id: CardId, who: Hero, sec: number, p: Anchor, talk: Box | null, edge: number) {
+export function card(c: Pen, k: number, id: Exclude<CardId, 'D'>, who: Hero, sec: number, p: Anchor, talk: Box | null, edge: number) {
   if (sec < 0) return;
   const [W, H] = [c.canvas.width / k, c.canvas.height / k];
   const go = Math.min(soft(sec / 0.3), soft((SEC - sec) / 0.25)); // 0 = away, 1 = there
@@ -179,6 +179,74 @@ export function card(c: Pen, k: number, id: CardId, who: Hero, sec: number, p: A
     c.restore();
     c.globalAlpha = 1;
   }
+}
+// ---------- Card D: the time stops ----------
+interface Sticker { img: HTMLCanvasElement; x: number; y: number } // x, y = the feet, in pixels of the picture
+const stickers = new Map<string, Sticker>();
+const RIM = 3;
+/** The Hero as a cut-out with a rim of paper */
+export function sticker(key: string, d: Drawn): Sticker {
+  let s = stickers.get(key);
+  if (s) return s;
+  const f = frameOf(d.items), { w, h, color } = draw(d.items, d.ramps, SPRITE_RES, f);
+  const body = Object.assign(document.createElement('canvas'), { width: w, height: h });
+  body.getContext('2d')!.putImageData(new ImageData(new Uint8ClampedArray(color), w, h), 0, 0);
+  const img = Object.assign(document.createElement('canvas'), { width: w + 2 * RIM, height: h + 2 * RIM });
+  const c = img.getContext('2d')!;
+  for (let y = -RIM; y <= RIM; y++) for (let x = -RIM; x <= RIM; x++) if (x * x + y * y <= RIM * RIM + 1) c.drawImage(body, RIM + x, RIM + y);
+  c.globalCompositeOperation = 'source-in';
+  c.fillStyle = '#fff3d8';
+  c.fillRect(0, 0, img.width, img.height);
+  c.globalCompositeOperation = 'source-over';
+  c.drawImage(body, RIM, RIM);
+  stickers.set(key, (s = { img, x: RIM + (f.x0 / UNITS) * SPRITE_PIXELS, y: RIM + h - (f.y0 / UNITS) * SPRITE_PIXELS }));
+  return s;
+}
+/** `feet` and `meter` are in pixels of the canvas */
+export function freeze(c: Pen, k: number, who: Hero, sec: number, cut: Sticker, feet: [number, number], meter: number) {
+  const [W, H] = [c.canvas.width / k, c.canvas.height / k];
+  const f = FACTS[who], sig = HEROES[who].ramps.sig, side = SIDE[who];
+  const out = clamp((sec - FREEZE) / LEAVE, 0, 1), there = Math.min(1, sec / 0.12) * (1 - out);
+  c.setTransform(k, 0, 0, k, 0, 0);
+  c.imageSmoothingEnabled = false;
+  c.globalAlpha = 0.5 * there;
+  c.fillStyle = sig[1];
+  c.fillRect(0, 0, W, H);
+  c.globalAlpha = 1;
+  // A band in the color of the Hero, behind him and the name
+  const grow = soft((sec - 0.1) / 0.16) * (1 - out), y0 = Math.round(H * 0.4), high = 66;
+  c.fillStyle = INK; slab(c, W, y0 - 3, high + 6, grow, side);
+  c.fillStyle = sig[2]; slab(c, W, y0, high, grow, side);
+  if (!out) {
+    const z = meter / SPRITE_PIXELS;
+    c.setTransform(1, 0, 0, 1, 0, 0);
+    c.drawImage(cut.img, Math.round(feet[0] - cut.x * z), Math.round(feet[1] - cut.y * z), cut.img.width * z, cut.img.height * z);
+    c.setTransform(k, 0, 0, k, 0, 0);
+  }
+  // Each line hits the picture on its own beat, and then all drift slowly
+  const mid = W / 2 - side * W * 0.22, drift = -side * (sec - FREEZE / 2) * 5 - side * out * out * W;
+  const hit = (from: number, text: string, y: number, size: number, color: string, strip = false) => {
+    const u = (sec - from) / 0.1;
+    if (u < 0) return;
+    const big = 1 + 0.9 * (1 - Math.min(1, u)), w = (measure(text) - 1) * size;
+    c.setTransform(k * big, 0, 0, k * big, Math.round((mid + drift) * k), Math.round((y + 3.5 * size) * k));
+    const [x, top] = [Math.round(-w / 2), Math.round(-3.5 * size)]; // whole pixels, or the letters get seams
+    if (strip) { c.fillStyle = INK; c.fillRect(x - 6, top - 5, w + 12, 7 * size + 10); }
+    else write(c, text, x + 4, top + 4, INK, size);
+    write(c, text, x, top, color, size);
+  };
+  hit(0.16, f.name.toUpperCase(), y0 + 9, 7, '#fff3d8');
+  hit(0.5, f.by, y0 + high + 6, 3, '#ffd99a', true);
+  hit(0.84, `${f.role}  /  ${f.job}`, y0 + high + 42, 2, '#fff3d8', true);
+  c.setTransform(1, 0, 0, 1, 0, 0);
+  const flash = 0.55 * (1 - sec / 0.14);
+  if (flash > 0) { c.globalAlpha = flash; c.fillStyle = '#fff3d8'; c.fillRect(0, 0, c.canvas.width, c.canvas.height); c.globalAlpha = 1; }
+}
+/** A band over the full width. It grows from the side of the name. */
+function slab(c: Pen, W: number, y: number, h: number, grow: number, side: number) {
+  if (grow <= 0) return;
+  const w = (W + 60) * grow, x = side > 0 ? -30 : W + 30 - w;
+  c.beginPath(); c.moveTo(x, y + 10); c.lineTo(x + w, y - 10); c.lineTo(x + w, y + h - 10); c.lineTo(x, y + h + 10); c.fill();
 }
 // Any shape, drawn once on the pixel grid with an outline of one pixel.
 const blobs = new Map<string, HTMLCanvasElement>();

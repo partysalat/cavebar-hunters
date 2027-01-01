@@ -9,6 +9,9 @@ Run `npm run dev` in the repo root. Open `/prototypes/opening-scene/?variant=A`.
 | A | One shot. Low through the door, then it climbs to the camera of the game | Plate at the lower left | Wait for a press | 9 s |
 | B | The camera of the game all the time. The roof opens | Board on ropes | Wait for a press | 9 s |
 | C | Behind Granny Ash, through the door, then cuts | Cave painting next to the Hero | Continue alone | 13 s |
+| D | Fast and low through the door, a cut, then whip pans with the camera of the game | After his line the time stops: the Hero as a cut-out, his name on a band in his color | Continue alone | 6 s |
+
+In D, Space ends a freeze early.
 
 The bar at the bottom mixes the parts. The URL keeps the mix.
 

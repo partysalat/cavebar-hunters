@@ -1,10 +1,10 @@
 // PROTOTYPE - throwaway (JK-40). Question: how does the opening scene look, with its camera flight and the cards of the Heroes?
-// Three versions on one page: ?variant=A|B|C. Each part can also be mixed: &cam=A|B|C &card=A|B|C &press=wait|alone &flight=6|9|13 &bars=on|off.
+// Four versions on one page: ?variant=A|B|C|D. Each part can also be mixed: &cam=A|B|C|D &card=A|B|C|D &press=wait|alone &flight=6|9|13 &bars=on|off.
 import { blinks, mouthFor, type Expr } from '../../src/draw/index.ts';
-import { drawing, HIGH, NAME, type Seen } from './cast.ts';
-import { BEATS, buildRail, camAt, CAMS, Clock, homeCam, ROOM, setScreen, SPOT, type CamId, type Who } from './script.ts';
+import { drawing, HIGH, NAME, stopped, type Seen } from './cast.ts';
+import { BEATS, buildRail, camAt, CAMS, Clock, crash, FREEZE, homeCam, LEAVE, ROOM, setScreen, SPOT, type CamId, type Who } from './script.ts';
 import { cameraOf, createSprite, look, onScreen, picture, plant, render, startStage } from './stage.ts';
-import { bubble, card, CARDS, figure, type Anchor, type CardId } from './ui.ts';
+import { bubble, card, CARDS, figure, freeze, sticker, type Anchor, type CardId } from './ui.ts';
 
 const url = new URL(location.href);
 type Mix = { cam: CamId; card: CardId; press: 'wait' | 'alone'; flight: string; bars: 'on' | 'off' };
@@ -12,6 +12,7 @@ const VARIANTS: Record<CamId, Mix & { name: string }> = {
   A: { name: 'Low through the door, plate', cam: 'A', card: 'A', press: 'wait', flight: '9', bars: 'on' },
   B: { name: 'The roof opens, board on ropes', cam: 'B', card: 'B', press: 'wait', flight: '9', bars: 'off' },
   C: { name: 'Behind Granny Ash, cave painting', cam: 'C', card: 'C', press: 'alone', flight: '13', bars: 'on' },
+  D: { name: 'Say it, freeze, name', cam: 'D', card: 'D', press: 'alone', flight: '6', bars: 'on' },
 };
 const CHOICES: [keyof Mix, string, [string, string][]][] = [
   ['cam', 'Camera', Object.entries(CAMS()).map(([k, c]) => [k, `${k}: ${c.name}`])],
@@ -34,6 +35,7 @@ let skipping = false;
 
 function restart() {
   clock.press = state.press;
+  clock.freezes = state.card === 'D';
   clock.start(buildRail(state.cam, +state.flight));
   Object.assign(borr, SPOT.borr, { walking: false });
   [bars, fade, skipping] = [state.bars === 'on' ? 1 : 0, 1, false]; // the picture comes out of the dark
@@ -89,17 +91,18 @@ function granny() {
 }
 const sprites = new Map<Who, ReturnType<typeof createSprite>>();
 const places = () => ({ ...SPOT, borr, ash: granny() }) as Record<Who, { x: number; z: number; heading: number; walking?: boolean; here?: boolean }>;
+const facing = (heading: number, yaw: number) => ((Math.round((heading + yaw) / 45) + 16) % 8) * 45;
 function seenBy(who: Who, p: { heading: number; walking?: boolean }, yaw: number, i: number): Seen {
   const beat = clock.talking && BEATS[clock.beat].who === who ? BEATS[clock.beat] : null;
   const listening = !beat && clock.talking && clock.beat === 5 && who !== 'ash';
   const expr: Expr = beat ? beat.expr : listening ? 'surprised' : 'calm';
   const said = Math.floor((Math.floor(clock.sec * 6) / 6) * 28);
-  return { who, yaw: ((Math.round((p.heading + yaw) / 45) + 16) % 8) * 45, walking: !!p.walking, working: !clock.done && clock.beat < 5, time: time + i * 0.37, expr, mouth: beat && !clock.full ? mouthFor(beat.text, said) : undefined, blink: blinks(time, i) };
+  return { who, yaw: facing(p.heading, yaw), walking: !!p.walking, working: !clock.done && clock.beat < 5, time: time + i * 0.37, expr, mouth: beat && !clock.full ? mouthFor(beat.text, said) : undefined, blink: blinks(time, i) };
 }
 
 // ---------- Loop ----------
 function tick(dt: number) {
-  time += dt;
+  if (!clock.held) time += dt;
   fade = Math.min(1, Math.max(0, fade + (skipping ? dt / 0.3 : -dt / 0.7)));
   if (skipping && fade >= 1) { clock.skip(); skipping = false; }
   clock.tick(dt);
@@ -114,13 +117,17 @@ function tick(dt: number) {
   borr.z = Math.min(ROOM.d / 2 - 0.5, Math.max(-ROOM.d / 2 + 0.7, borr.z + (dz / l) * 2.4 * dt));
 }
 function show(dt: number) {
-  const c = clock.done ? homeCam(borr.x, borr.z) : camAt(clock.rail.keys, clock.head);
+  let c = clock.done ? homeCam(borr.x, borr.z) : camAt(clock.rail.keys, clock.held ? clock.frozen!.from : clock.head);
+  const ice = clock.frozen;
+  const cold = ice ? Math.min(1 - (1 - Math.min(1, ice.sec / 0.14)) ** 3, 1 - Math.max(0, ice.sec - FREEZE) / LEAVE) : 0;
+  if (ice) c = crash(c, ice.who, front.width / front.height, cold);
+  $('scene').style.filter = cold ? `grayscale(${cold}) contrast(${1 + 0.35 * cold})` : '';
   look(c, time, dt);
   const all = places();
   (Object.keys(all) as Who[]).forEach((who, i) => {
     const p = all[who], [key, make] = drawing(seenBy(who, p, c.yaw, i));
     if (!sprites.has(who)) sprites.set(who, createSprite(key, make));
-    sprites.get(who)!.show(key, make, p.here === false ? 999 : p.x, p.z);
+    sprites.get(who)!.show(key, make, p.here === false || (clock.held && cold > 0.5) ? 999 : p.x, p.z);
   });
   render();
 
@@ -143,7 +150,12 @@ function show(dt: number) {
     const b = BEATS[clock.beat];
     box = bubble(pen, k, anchor(b.who), NAME[b.who], b.text, clock.letters, clock.ready && state.press === 'wait', edge);
   }
-  if (clock.card && clock.card.who !== 'ash') card(pen, k, state.card, clock.card.who, clock.card.sec, anchor(clock.card.who), box, edge);
+  if (ice) {
+    const { x, z } = all[ice.who], feet = onScreen(x, 0.08, z);
+    const meter = H / (2 * c.dist * Math.tan((c.fov * Math.PI) / 360));
+    freeze(pen, k, ice.who, ice.sec, sticker(...stopped(ice.who)), feet, meter);
+  }
+  if (state.card !== 'D' && clock.card && clock.card.who !== 'ash') card(pen, k, state.card, clock.card.who, clock.card.sec, anchor(clock.card.who), box, edge);
   if (fade > 0) { pen.setTransform(1, 0, 0, 1, 0, 0); pen.globalAlpha = fade; pen.fillStyle = '#050304'; pen.fillRect(0, 0, W, H); pen.globalAlpha = 1; }
   const s = (n: number) => n.toFixed(1) + ' s';
   const alone = clock.rail.end;
@@ -160,7 +172,7 @@ async function main() {
     if (clock.rail) clock.rail = buildRail(state.cam, +state.flight);
   });
   // No tree stands in the way of a camera
-  const way = (['A', 'B', 'C'] as CamId[]).flatMap((id) => { const r = buildRail(id, 9); return Array.from({ length: 120 }, (_, i) => cameraOf(camAt(r.keys, i * 0.1))); });
+  const way = (['A', 'B', 'C', 'D'] as CamId[]).flatMap((id) => { const r = buildRail(id, 9); return Array.from({ length: 120 }, (_, i) => cameraOf(camAt(r.keys, i * 0.1))); });
   plant(way);
   showBar();
   restart();
@@ -168,6 +180,7 @@ async function main() {
   const pause = () => new Promise((r) => setTimeout(r));
   for (const who of ['borr', 'ulf', 'tikk', 'orm'] as const) {
     figure(who); figure(who, true);
+    sticker(...stopped(who));
     for (let f = 0; f < 9; f++) { const d = drawing({ who, yaw: SPOT[who].heading, walking: false, working: true, time: f / 5, expr: 'calm', blink: false }); picture(...d); }
     await pause();
   }
