@@ -45,7 +45,7 @@ There is no war. The Tribes trade, but they avoid each other in all other matter
 - A Dino that loses an Encounter dies. Show this in cartoon style, without blood.
 - The Heroes hunt for food, never for fun or only for a trophy. They waste nothing.
 - Nobody else goes into the Sunken Larder on purpose. The Heroes call it their pantry.
-- Before the game starts, the Heroes hunted only at its edge. They know Old Grumblegut only by the sound of his stomach.
+- Before the game starts, the Heroes know it only from its upper edge. They do not know the tunnel that leads down. They know Old Grumblegut only by the sound of his stomach.
 - There is one Old Grumblegut. The Party fights him one time, at the end of the slice.
 
 ## Spirits
@@ -81,3 +81,7 @@ These questions wait for the later story. Do not answer them in a Quest or a dia
 2. Who is the Stranger, and how can they be old enough to have eaten here?
 3. "The dish from back then" needs a Golden Rib. Whose rib was it, and who hunted that Dino?
 4. What do the Spirits know about the place? They avoid the question.
+
+Approved hints:
+
+- The Stranger knows how to open the rockfall in the Sunken Larder: "Those rocks always fall the same way." This shows that they were there before. Do not explain how or when.
