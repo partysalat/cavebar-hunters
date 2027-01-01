@@ -28,7 +28,7 @@ Import a module only through its `index.ts`. Import only the modules in the last
 | `party` | Heroes, health, gear, progression, Snacks, carried Ingredients | `core` |
 | `encounter` | Turns, attack rolls, status effects, Daring Moves, Dino turns, Bonus Board | `core`, `world`, `party` |
 | `hunt` | Lair, Gathering Spots, Campfire, start of an Encounter, defeat | `core`, `world`, `party`, `encounter` |
-| `cavebar` | Stored Ingredients, recipes, upgrades | `core`, `party` |
+| `cavebar` | Stored Ingredients, Dishes, upgrades | `core`, `party` |
 | `quests` | Quest progress and rewards | `core`, `party`, `cavebar` |
 | `dialogue` | Current line, answers | `core` |
 
