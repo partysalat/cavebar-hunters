@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>PROTOTYPE: controls in an Encounter</title>
+    <style>
+      body { margin: 0; overflow: hidden; background: #050407; color: #f0e4c4; font: 15px/1.35 system-ui, sans-serif; user-select: none; }
+      [hidden] { display: none !important; }
+      canvas { display: block; }
+      #ui > * { position: fixed; }
+      .box { background: #120d0acc; border: 1px solid #5a4630; border-radius: 6px; padding: 6px 10px; }
+      #order { top: 8px; left: 50%; transform: translateX(-50%); display: flex; gap: 4px; }
+      #order span { padding: 3px 8px; border-radius: 4px; background: #241a12cc; border: 1px solid #5a4630; }
+      #order .now { background: #d8a848; color: #1a1008; font-weight: 700; }
+      #order .dino { border-color: #a04838; }
+      #order .out { opacity: .35; text-decoration: line-through; }
+      #help { top: 52px; left: 8px; width: 300px; font-size: 13px; }
+      #help b { color: #ffd070; } #help ul { margin: 4px 0; padding-left: 18px; }
+      #log { top: 52px; right: 8px; width: 270px; font-size: 13px; opacity: .85; }
+      #turn { bottom: 150px; left: 50%; transform: translateX(-50%); text-align: center; white-space: nowrap; }
+      #turn.low { left: 300px; }
+      #bar { bottom: 92px; left: 50%; transform: translateX(-50%); display: flex; gap: 4px; }
+      .ab { width: 92px; height: 42px; padding: 3px 5px; border: 1px solid #5a4630; border-radius: 5px; background: #241a12ee; font-size: 12px; cursor: pointer; }
+      .ab.bonus { background: #14242aee; border-color: #3a6a70; }
+      .ab.sel { outline: 3px solid #ffd070; } .ab.off { opacity: .35; }
+      #hints { bottom: 52px; left: 50%; transform: translateX(-50%); display: flex; gap: 14px; white-space: nowrap; }
+      kbd { display: inline-block; min-width: 16px; padding: 0 5px; text-align: center; border-radius: 4px; background: #f0e4c4; color: #1a1008; font: 700 13px/20px system-ui; }
+      kbd.pad { border-radius: 11px; color: #fff; background: #444; } kbd.A { background: #3a8a3a; } kbd.B { background: #b03a30; } kbd.X { background: #2a62b8; } kbd.Y { background: #b88a10; }
+      #switch { bottom: 8px; left: 50%; transform: translateX(-50%); background: #fff; color: #111; border-radius: 20px; padding: 4px 8px; display: flex; gap: 10px; align-items: center; box-shadow: 0 2px 10px #000; }
+      #switch button { border: 0; border-radius: 14px; padding: 4px 12px; cursor: pointer; font: inherit; }
+      #msg { top: 24%; left: 50%; transform: translateX(-50%); font-size: 20px; font-weight: 700; text-shadow: 0 0 4px #000, 0 2px 4px #000; }
+      .unit { left: 0; top: 0; text-align: center; font-size: 12px; text-shadow: 0 0 3px #000, 0 0 3px #000; white-space: nowrap; pointer-events: none; }
+      .unit i { display: block; width: 54px; height: 5px; margin: 1px auto; background: #300; border: 1px solid #000; } .unit i b { display: block; height: 100%; background: #6ac04a; } .unit.dino i b { background: #d05038; }
+      .pop { left: 0; top: 0; font-size: 20px; font-weight: 800; text-shadow: 0 0 3px #000, 0 0 3px #000, 0 2px 3px #000; pointer-events: none; white-space: nowrap; }
+      #wheel { left: 50%; top: 45%; width: 0; height: 0; } #wheel .ab { position: absolute; margin: -24px 0 0 -52px; }
+      #wheel p { position: absolute; width: 220px; margin: -22px 0 0 -110px; text-align: center; text-shadow: 0 0 4px #000, 0 0 4px #000; }
+      #pads { bottom: 88px; right: 16px; width: 440px; height: 150px; } #pads .ab { position: absolute; }
+      .ring { left: 0; top: 0; border-radius: 50%; box-sizing: border-box; pointer-events: none; }
+    </style>
+  </head>
+  <body>
+    <canvas></canvas>
+    <div id="ui"></div>
+    <script type="module" src="./main.ts"></script>
+  </body>
+</html>
