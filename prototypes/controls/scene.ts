@@ -10,6 +10,7 @@ import {
 import type { HeroId } from '../../src/game/index.ts';
 import { behind, dodgeTo, fx, gap, room, thrownTo, type Roll, type Unit } from './game.ts';
 import type { V } from './input.ts';
+import { liesOn } from './acts.ts';
 import { cam, createSprite, drawing, picture } from './stage.ts';
 
 type DinoPose = Parameters<typeof dinoFeet>[1];
@@ -154,7 +155,7 @@ export async function attack(u: Unit, t: Unit, onHit: () => void | Promise<void>
     if (flies) return along(dir, now.move);
     return now.phase === 'start' || now.phase === 'strike' ? mix(from, strike, 1 - now.move / m0) : plus(strike, along(dir, now.move * (hero ? 1 : scale)));
   };
-  let reaction: void | Promise<void> = undefined, landed = false, time = ours.drawings[first].at;
+  let reaction: void | Promise<void> = undefined, landed = false, fallen = false, time = ours.drawings[first].at;
   die.hidden = false;
   while (time < end) {
     const s = time - ours.hit, left = -s;
@@ -166,7 +167,10 @@ export async function attack(u: Unit, t: Unit, onHit: () => void | Promise<void>
     Object.assign(u, { off: place(now), lift: now.rise / UNITS, push: 1.2 });
     // target
     const air = time - delay, then = momentOf(theirs, air);
-    if (air >= 0 && air < theirs.dur) {
+    const pose = theirs.drawings[then.i].pose as DinoPose;
+    if (hero && !t.hp && !fallen && s > 0.3 && (!crit || o.thrown || liesOn(pose) !== 'stands')) { fallen = true; Object.assign(t, plus(t, t.off), { off: { x: 0, z: 0 }, fell: liesOn(pose), heading: base, act: undefined, lift: 0, push: 0 }); } // beaten: it does not get up again
+    if (fallen) { /* main.ts shows how it falls */ }
+    else if (air >= 0 && air < theirs.dur) {
       t.act = { key: (yaw) => keyOf('t', then.i, yaw), yaw: base - 45 * turned * then.aside, make: theirDraw(then.i) };
       t.off = placeOf(then.move, air);
       t.lift = then.rise / UNITS;
@@ -208,7 +212,7 @@ export async function attack(u: Unit, t: Unit, onHit: () => void | Promise<void>
   die.hidden = true;
   cam.scene = undefined; cam.shake = 0;
   for (const x of [u, t]) Object.assign(x, { act: undefined, lift: 0, push: 0 });
-  if (!(o.stays && hit)) Object.assign(t, land, { off: { x: 0, z: 0 } });
+  if (!(o.stays && hit) && !fallen) Object.assign(t, land, { off: { x: 0, z: 0 } });
   await reaction;
   await settle(u);
 }

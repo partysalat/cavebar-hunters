@@ -4,7 +4,7 @@ import { DINO_ANIMS, dinoPoseAt, HERO_ANIMS, heroPoseAt, HEROES, placeDino, plac
 import type { HeroId } from '../../src/game/index.ts';
 import { active, dodgeTo, free, fx, g, ready, startGame, strike, thrownTo, use, type Unit } from './game.ts';
 import { glyph, inp } from './input.ts';
-import { showThings } from './acts.ts';
+import { beaten, showThings } from './acts.ts';
 import { daring } from './moves.ts';
 import { attack, DINOS, snap, WEAPON } from './scene.ts';
 import { cam, createSprite, ground, moveCamera, onScreen, render, startStage } from './stage.ts';
@@ -28,16 +28,22 @@ function pictureOf(u: Unit, time: number): [string, () => Drawn] {
   const look = DINOS[u.id], anim = DINO_ANIMS[name][look.body], n = Math.round(anim.dur * look.tempo * fps), i = Math.floor(time * fps) % n;
   return [`${u.id},${name},${yaw},${i}`, () => ({ items: placeDino(look, dinoPoseAt(anim, i / n), i / n, yaw), ramps: look.ramps })];
 }
+const falls = new Map<Unit, number>(); // when a beaten Dino started to fall
 const sprites = new Map<string, ReturnType<typeof createSprite>>();
 function showUnits(time: number, dt: number) {
   for (const u of g.units) {
     let s = sprites.get(u.id);
-    const gone = u.side === 'dino' && !u.hp && !u.act && u.shake <= 0;
-    if (gone) { s?.remove(); sprites.delete(u.id); continue; }
     if (!s) sprites.set(u.id, (s = createSprite()));
     u.shake = Math.max(0, u.shake - dt);
     const at = { x: u.x + u.off.x + (u.shake > 0 ? (Math.floor(time * 24) % 2 ? 0.04 : -0.04) : 0), z: u.z + u.off.z };
-    s.show(...pictureOf(u, time), at, { y: u.lift, push: u.push, lie: u.hp || u.act ? 0 : Math.cos((u.heading * Math.PI) / 180) < -0.01 ? -1.4 : 1.4, plane: u.plane });
+    if (u.side === 'dino' && !u.hp && !u.act) {
+      if (!falls.has(u)) falls.set(u, time);
+      const { name, lift, make } = beaten(u, time - falls.get(u)!), yaw = snap(u.heading + cam.turn);
+      s.show(`${name},${yaw}`, () => make(yaw), at, { y: lift, push: -0.3 }); // the others stand in front of it
+      continue;
+    }
+    const over = g.units.some((o) => falls.has(o) && Math.hypot(o.x - at.x, o.z - at.z) < 1.6 && at.z > o.z - 0.4); // stands on a beaten Dino, or in front of it
+    s.show(...pictureOf(u, time), at, { y: u.lift, push: Math.max(u.push, over ? 1.2 : 0), lie: u.hp || u.act ? 0 : Math.cos((u.heading * Math.PI) / 180) < -0.01 ? -1.4 : 1.4, plane: u.plane });
   }
 }
 

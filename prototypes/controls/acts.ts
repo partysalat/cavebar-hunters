@@ -110,6 +110,24 @@ const DINO: Record<string, DinoMove> = {
   holds: { start: [{ f: 0 }, { f: 1 }], strike: [{ f: 0, ease: 'in', stomp: true, 'hips.x': 5, 'hips.y': -11, 'hips.p': -10, 'neck.p': -16, 'jaw.p': -8, 'L.x': -12, 'R.x': -8, 'BL.x': -8, 'BR.x': -6 }], recover: [{ f: 5, ease: 'drift', tremble: 0.8, 'hips.x': 6, 'hips.y': -11, 'hips.p': -10, 'neck.p': -16, 'L.x': -12, 'R.x': -8 }, { f: 10, ease: 'out' }] },
 };
 
+// ---------- A beaten Dino falls on its back and stays there ----------
+const legsUp = (k: number, limp = 0): Omit<DinoKey, 'f'> => ({ flip: 180, 'hips.y': 11, 'hips.p': -4, 'neck.p': 14, 'head.p': 14, 'jaw.p': -34 + limp * 6, 'tail1.p': 6, 'L.x': k ? 14 : 2, 'L.y': 30 - k * 8 - limp * 4, 'R.x': k ? -4 : 10, 'R.y': 22 + k * 8 - limp * 4, 'FL.y': 28 - k * 6 - limp * 4, 'FR.y': 22 + k * 6 - limp * 4, 'BL.y': 22 + k * 8 - limp * 4, 'BR.y': 30 - k * 8 - limp * 4, 'armL.p': k ? -45 : 10, 'armR.p': k ? 10 : -45 });
+const rest: DinoKey[] = [{ f: 10, ease: 'in', stomp: true, ...legsUp(0), sx: 1.12, sy: 0.86 }, { f: 12, ease: 'out', ...legsUp(1), rise: 5 }, { f: 14, ease: 'in', ...legsUp(0) }, { f: 17, ...legsUp(1) }, { f: 22, ease: 'drift', ...legsUp(0, 1) }];
+const over: DinoKey[] = [{ f: 5, ease: 'out', rise: 20, flip: 70, 'hips.p': 8, 'neck.p': 20, 'jaw.p': -46, 'L.x': 14, 'L.y': 14, 'R.x': 8, 'R.y': 10, 'FL.y': 18, 'FR.y': 14, 'armL.p': -45, 'armR.p': -45 }, { f: 8, ease: 'drift', rise: 14, flip: 140, 'hips.y': 6, 'neck.p': 12, 'jaw.p': -42, 'L.y': 22, 'R.y': 18, 'FL.y': 24, 'FR.y': 20, 'BL.y': 20, 'BR.y': 24, 'armL.p': -45, 'armR.p': -45 }];
+const FALLS: Record<'stands' | 'belly' | 'back', DinoMove> = {
+  stands: { start: [{ f: 0 }, { f: 1 }], strike: [{ f: 0, 'hips.y': -12, 'hips.p': -6, 'neck.p': -20, 'neck.w': 16, 'jaw.p': -20, 'L.x': 10, 'R.x': -8 }], recover: [{ f: 2, ease: 'out', 'hips.y': -8, 'hips.p': 22, 'neck.p': 24, 'neck.w': -14, 'jaw.p': -48, 'L.x': 14, 'R.x': 8, 'FL.y': 12, 'FR.y': 6, 'armL.p': -40, 'armR.p': -40 }, ...over, ...rest] },
+  belly: { start: [{ f: 0, 'hips.y': -26, 'neck.p': -36, 'jaw.p': -12, 'L.x': 22, 'R.x': 17 }, { f: 1, 'hips.y': -26, 'neck.p': -36, 'jaw.p': -12, 'L.x': 22, 'R.x': 17 }], strike: [{ f: 0, 'hips.y': -24, 'neck.p': -20, 'jaw.p': -24, 'L.x': 20, 'R.x': 16 }], recover: [...over, ...rest] },
+  back: { start: [{ f: 0, ...legsUp(0) }, { f: 1, ...legsUp(0) }], strike: [{ f: 0, ...legsUp(1) }], recover: [{ f: 3, ...legsUp(0) }, { f: 8, ease: 'drift', ...legsUp(0, 1) }] },
+};
+type DinoPose = Parameters<typeof solve>[1];
+/** How does a Dino lie in this pose? */
+export const liesOn = (p: DinoPose) => ((p.rise ?? 0) > 3 ? 'stands' : Math.abs(((p.flip ?? 0) % 360) - 180) < 20 ? 'back' : (p['hips.y'] ?? 0) < -18 ? 'belly' : 'stands') as keyof typeof FALLS;
+/** The picture of a beaten Dino, `s` seconds after it started to fall */
+export function beaten(u: Unit, s: number): { name: string; lift: number; make: (yaw: number) => Drawn } {
+  const look = DINOS[u.id], from = u.fell ?? 'stands', c = clipOf(`${u.id},fall,${from}`, () => dinoClip(look, FALLS[from], { hits: false })), { i, rise } = momentOf(c, Math.min(s, c.dur));
+  return { name: `${u.id},fall,${from},${i}`, lift: rise / UNITS, make: (yaw) => { const d = dinoPicture(look, c.drawings[i], i, yaw); return { ...d, items: d.items.map((q) => (q.shape.mat === 'eye' ? { ...q, shape: { ...q.shape, tone: 0 } } : q)) }; } };
+}
+
 // ---------- Player ----------
 const clips = new Map<string, Clip<unknown>>();
 const clipOf = <T>(key: string, make: () => T): T => { if (!clips.has(key)) clips.set(key, make() as Clip<unknown>); return clips.get(key) as T; };

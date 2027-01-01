@@ -17,6 +17,7 @@ export interface Unit {
   cd: Record<string, number>; st: { root?: boolean; stun?: boolean; half?: boolean; smoke?: boolean; blind?: boolean; haunt?: boolean; taunt?: Unit; focus?: Unit; guard?: Unit; bait?: V };
   heavy?: boolean; opp: boolean; dice: [number, number, number]; reach: number;
   lift: number; off: V; walking: boolean; shake: number; push: number;
+  fell?: 'stands' | 'belly' | 'back'; // how a beaten Dino was when it started to fall
   plane?: [number, number]; // meters to the right and up on the picture: a rider
   act?: { key: (yaw: number) => string; yaw: number; make: (yaw: number) => Drawn }; // the drawing of an attack
 }

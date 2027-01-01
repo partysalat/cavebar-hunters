@@ -9,6 +9,7 @@ import { BUILDS } from '../../src/draw/heroes/body.ts';
 import type { HeroId } from '../../src/game/index.ts';
 import { fx, gap, type Ability, type Unit } from './game.ts';
 import { glyph, inp, type V } from './input.ts';
+import { liesOn } from './acts.ts';
 import { DINOS, momentOf, snap, WEAPON } from './scene.ts';
 import { cam, createRope, createSprite, onScreen } from './stage.ts';
 
@@ -155,12 +156,21 @@ export async function daring(u: Unit, a: Ability, t: Unit, rules: Rules) {
   // what the picture shows now
   const now = { k: 0, lift: 0, hero: { x: 0, z: 0 } as V, heroYaw: dir, dinoYaw: dir + 180, rope: 0, pose: {} as DinoPose, dinoLift: 0, close: 1.75 };
   const still = { x: cam.x, z: cam.z };
-  let clock = 0;
+  let clock = 0, dead = 0, fallen = false; // dead = seconds since the Dino was beaten
+  let frozen: Clip<DinoPose>['drawings'][0] | undefined;
   const at = (c: Clip<unknown>, s: number) => c.drawings[Math.max(0, c.drawings.findLastIndex((d) => d.at <= s + 1e-6))];
   const inPicture = (bone: string, p: [number, number, number], yaw = now.dinoYaw): Pair => { const [x, y] = project({ yaw: snap(yaw + cam.turn), scale: size })(pt(solve(look.skeleton, now.pose)[bone], p)); return [(x * (now.pose.sx ?? 1)) / UNITS, (y * (now.pose.sy ?? 1)) / UNITS]; };
 
   function draw(seg: Seg, s: number) {
-    const sd = s - (seg.late ?? 0), [h, d] = [at(seg.h, s) as Clip<HeroPose>['drawings'][0], at(seg.d, sd) as Clip<DinoPose>['drawings'][0]], [hi, di] = [seg.h.drawings.indexOf(h), seg.d.drawings.indexOf(d)];
+    const sd = s - (seg.late ?? 0), [h, ours] = [at(seg.h, s) as Clip<HeroPose>['drawings'][0], at(seg.d, sd) as Clip<DinoPose>['drawings'][0]], hi = seg.h.drawings.indexOf(h);
+    let d = ours;
+    if (!t.hp && !fallen) {
+      const lies = liesOn(d.pose);
+      if (a.id === 'ride' ? lies !== 'stands' && now.k < 0.1 : dead > 0.3) { fallen = true; Object.assign(t, { fell: lies, heading: now.dinoYaw, act: undefined, lift: 0, push: 0 }); }
+      else if (a.id === 'ride' && lies === 'belly' && seg.hit > 9) frozen ??= d; // it lies still under the rider
+    }
+    if (frozen) d = frozen;
+    const di = seg.d.drawings.indexOf(d);
     const walk = sd < 0 || sd > seg.d.dur;
     now.pose = walk ? {} : d.pose; now.dinoLift = walk ? 0 : momentOf(seg.d, sd).rise / UNITS;
     seg.place(s);
@@ -172,8 +182,8 @@ export async function daring(u: Unit, a: Ability, t: Unit, rules: Rules) {
     const yaw = on ? now.dinoYaw : now.heroYaw, toCam = Math.sin((snap(now.dinoYaw + cam.turn) * Math.PI) / 180);
     u.push = on && toCam > 0.8 ? -0.3 : 1.2; // the head of the Dino is in front of the rider when it looks to the camera
     u.act = { key: (y) => ['dh', u.id, a.id, id(seg.h), hi, y].join(), yaw, make: (y) => heroPicture(who, h, hi, y) };
-    t.lift = now.dinoLift;
-    t.act = walk ? undefined : { key: (y) => ['dd', t.id, a.id, id(seg.d), di, !!seg.arrow, y].join(), yaw: now.dinoYaw, make: (y) => dinoPicture(look, d, di, y) };
+    t.lift = fallen ? 0 : now.dinoLift;
+    t.act = walk || fallen ? undefined : { key: (y) => ['dd', t.id, a.id, id(seg.d), di, !!seg.arrow, y].join(), yaw: now.dinoYaw, make: (y) => dinoPicture(look, d, di, y) };
     if (!walk) t.push = 0;
     // rope from the left hand to the tail
     if (now.rope > 0) {
@@ -204,7 +214,7 @@ export async function daring(u: Unit, a: Ability, t: Unit, rules: Rules) {
       }
       if (!hit && !waits && s >= seg.hit) { hit = true; hits = 0; seg.onHit?.(); }
       const dt = await fx.frame();
-      clock += dt; hits += dt; r += dt;
+      clock += dt; hits += dt; if (!t.hp) dead += dt; r += dt;
       cam.shake = hits < 0.3 ? 0.1 * (1 - hits / 0.3) * (Math.floor(hits * 24) % 2 ? -1 : 1) : 0;
       if (hits < 0.4) spark.show(`dspark,${kind},${Math.floor(hits * FPS)}`, () => ({ items: fxItems('hit', Math.floor(hits * FPS), 1.2, { hit: [0, 0], feet: [[0, -999]] }, false).filter((q) => q.shape.mat === 'spark'), ramps: kind ? { ...FX_RAMPS, spark: GHOST } : FX_RAMPS }), t, { push: 2, plane: blowAt() }); else spark.hide();
       s = waits ? Math.min(hold, s + dt) : s + dt * (seg.pace?.(s) ?? 1);

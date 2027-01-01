@@ -18,6 +18,7 @@ What the user decided after the first test:
 - A Bonus Action stays possible after the Action.
 - Only scenes turn the camera. The player cannot turn it.
 - A Dino that misses its headbutt walks back to its place.
+- A beaten Dino falls on its back and stays there. It does not block the way.
 - A walk spends movement at once.
 - The Action ends the walk. A Hero cannot walk, act and walk away. Dash gives movement, and Hop Back is still possible.
 - The target of an attack stays where it lands. A Dodge moves it about 1 m and keeps the distance to the attacker. A normal hit does not move it. A natural 20 throws it up to 3.5 m.
