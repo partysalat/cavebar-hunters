@@ -53,6 +53,7 @@ const distance = () => {
   return h / (px >= 1 ? px : 0.7) / 2 / Math.tan(THREE.MathUtils.degToRad(FOV) / 2);
 };
 const TILT = THREE.MathUtils.degToRad(LOOK);
+let high = 0; // the camera looks at a point this much higher
 export function moveCamera(dt: number) {
   const k = 1 - Math.exp(-dt * 7), c = cam.scene, d = distance() / (c?.zoom ?? 1);
   if (c) Object.assign(cam, { x: c.x, z: c.z, turn: c.turn, dist: d });
@@ -64,9 +65,10 @@ export function moveCamera(dt: number) {
     cam.dist = cam.dist ? cam.dist + (d - cam.dist) * k : d;
     if (Math.abs(d - cam.dist) < 0.05) cam.dist = d;
   }
+  high = c ? c.up : high * (1 - k);
   const turn = THREE.MathUtils.degToRad(cam.turn), out = Math.cos(TILT) * cam.dist;
   camera.rotation.set(-TILT, turn, 0, 'YXZ');
-  camera.position.set(cam.x + Math.sin(turn) * out, 1 + (c?.up ?? 0) + Math.sin(TILT) * cam.dist + cam.shake, cam.z + Math.cos(turn) * out);
+  camera.position.set(cam.x + Math.sin(turn) * out, 1 + high + Math.sin(TILT) * cam.dist + cam.shake, cam.z + Math.cos(turn) * out);
   camera.updateMatrixWorld();
 }
 const ray = new THREE.Raycaster(), floor = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
@@ -149,14 +151,14 @@ export function createSprite(shadow = true) {
   let low = 0;
   return {
     /** push = meters to the camera: it covers what is there, but does not move on the screen. Without a finished picture, the old one stays. */
-    show(key: string, make: () => Drawn, at: V, { y = 0, push = 0, lie = false } = {}) {
+    show(key: string, make: () => Drawn, at: V, { y = 0, push = 0, lie = false, plane = [0, 0] as readonly [number, number] } = {}) {
       const p = picture(key, make);
       if (p) {
         [color.value, normal.value] = [p.color, p.normal];
-        for (const m of [body, shade]) { m.position.set(p.x, p.y, 0); m.scale.set(p.w, p.h, 1); }
+        for (const m of [body, shade]) { m.position.set(p.x + plane[0], p.y + plane[1], 0); m.scale.set(p.w, p.h, 1); } // plane = meters to the right and up on the picture
         front.visible = true; sunny.visible = shadow;
       }
-      low = p ? Math.max(0, -p.y) : low;
+      low = p ? Math.max(0, -p.y - plane[1]) : low;
       const k = (push * Math.cos(TILT) + low / Math.tan(TILT)) / cam.dist; // what is drawn below the feet must not go into the ground
       front.position.set(at.x, 0.05 + y, at.z).lerp(camera.position, k);
       front.scale.setScalar(1 - k);
@@ -166,6 +168,35 @@ export function createSprite(shadow = true) {
     },
     hide: () => { front.visible = sunny.visible = false; },
     remove: () => { scene.remove(front, sunny); },
+  };
+}
+
+/** A rope between two points. Each point is a place on the ground, and meters to the right and up on the picture. */
+export interface End { at: V; x: number; y: number }
+export function createRope() {
+  const parts = Array.from({ length: 12 }, () => { const m = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshBasicNodeMaterial({ color: '#c8a468', side: THREE.DoubleSide })); m.visible = false; scene.add(m); return m; });
+  const [right, upward] = [new THREE.Vector3(), new THREE.Vector3()], n = parts.length;
+  const point = (e: End) => new THREE.Vector3(e.at.x, 0.05, e.at.z).addScaledVector(right, e.x).addScaledVector(upward, e.y).lerp(camera.position, 1.6 / cam.dist);
+  const lay = (m: THREE.Mesh, s: THREE.Vector3, e: THREE.Vector3) => {
+    const d = e.clone().sub(s);
+    m.visible = true; m.position.copy(s).add(e).multiplyScalar(0.5); m.quaternion.copy(camera.quaternion); m.rotateZ(Math.atan2(d.dot(upward), d.dot(right))); m.scale.set(d.length() * 1.1, 0.06, 1);
+  };
+  return {
+    /** sag = how far it hangs down, loop = how far it bends to the side */
+    show(a: End, b: End, sag: number, loop = 0) {
+      right.set(1, 0, 0).applyQuaternion(camera.quaternion); upward.set(0, 1, 0).applyQuaternion(camera.quaternion);
+      const [p, q] = [point(a), point(b)], spot = (k: number) => p.clone().lerp(q, k).addScaledVector(upward, -Math.sin(k * Math.PI) * sag).addScaledVector(right, Math.sin(k * 2 * Math.PI) * loop * 0.3);
+      parts.forEach((m, i) => {
+        lay(m, spot(i / n), spot((i + 1) / n));
+      });
+    },
+    /** A loop that turns above the hand */
+    swing(hand: End, turn: number) {
+      const at = (k: number): End => { const a = turn + k * 2 * Math.PI; return { at: hand.at, x: hand.x + Math.cos(a) * 0.55, y: hand.y + 0.4 + Math.sin(a) * 0.2 }; };
+      right.set(1, 0, 0).applyQuaternion(camera.quaternion); upward.set(0, 1, 0).applyQuaternion(camera.quaternion);
+      parts.forEach((m, i) => lay(m, point(i ? at((i - 1) / (n - 1)) : hand), point(at(i / (n - 1)))));
+    },
+    hide: () => parts.forEach((m) => (m.visible = false)),
   };
 }
 

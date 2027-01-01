@@ -2,8 +2,9 @@
 // Three variants on one page: ?variant=A | B | C. `&hero=tikk|borr|orm|ulf` picks the first Hero.
 import { DINO_ANIMS, dinoPoseAt, HERO_ANIMS, heroPoseAt, HEROES, placeDino, placeHero, type Drawn } from '../../src/draw/index.ts';
 import type { HeroId } from '../../src/game/index.ts';
-import { active, dodgeTo, free, fx, g, ready, startGame, strike, thrownTo, type Unit } from './game.ts';
+import { active, dodgeTo, free, fx, g, ready, startGame, strike, thrownTo, use, type Unit } from './game.ts';
 import { glyph, inp } from './input.ts';
+import { daring } from './moves.ts';
 import { attack, DINOS, snap, WEAPON } from './scene.ts';
 import { cam, createSprite, ground, moveCamera, onScreen, render, startStage } from './stage.ts';
 import { FACE, KEYS, padSlots, ui, VARIANTS } from './variants.ts';
@@ -35,7 +36,7 @@ function showUnits(time: number, dt: number) {
     if (!s) sprites.set(u.id, (s = createSprite()));
     u.shake = Math.max(0, u.shake - dt);
     const at = { x: u.x + u.off.x + (u.shake > 0 ? (Math.floor(time * 24) % 2 ? 0.04 : -0.04) : 0), z: u.z + u.off.z };
-    s.show(...pictureOf(u, time), at, { y: u.lift, push: u.push, lie: !u.hp && !u.act });
+    s.show(...pictureOf(u, time), at, { y: u.lift, push: u.push, lie: !u.hp && !u.act, plane: u.plane });
   }
 }
 
@@ -43,6 +44,7 @@ function showUnits(time: number, dt: number) {
 let waiting: ((dt: number) => void)[] = [];
 fx.frame = () => new Promise((r) => waiting.push(r));
 fx.attack = attack;
+fx.daring = daring;
 const box = document.querySelector<HTMLElement>('#ui')!;
 const el = (id: string, cls = 'box') => { const e = document.createElement('div'); e.id = id; e.className = cls; box.append(e); return e; };
 fx.pop = (at, text, color = '#fff') => {
@@ -54,32 +56,6 @@ fx.pop = (at, text, color = '#fff') => {
   const go = async () => { while (t < 1.1) { const [x, y] = onScreen(p.x, 2.4 + t, p.z); e.style.transform = `translate(${x}px,${y}px) translateX(-50%)`; t += await fx.frame(); } e.remove(); };
   void go();
 };
-fx.press = async (t, label) => {
-  const [ring, goal, text] = [0, 1, 2].map(() => { const e = document.createElement('div'); e.className = 'ring'; box.append(e); return e; });
-  text.className = 'pop';
-  const zoom = cam.zoom;
-  cam.zoom = Math.min(1, zoom + 1);
-  cam.want = { x: t.x, z: t.z };
-  const [time, near] = [1, 0.13];
-  let [s, ok] = [-0.35, false];
-  inp.swallow();
-  for (; s < time + near; s += await fx.frame()) {
-    const [x, y] = onScreen(t.x, 1, t.z), r = 46 + Math.max(0, time - s) * 150;
-    const put = (e: HTMLElement, q: number, c: string, w: number) => Object.assign(e.style, { width: `${q * 2}px`, height: `${q * 2}px`, border: `${w}px solid ${c}`, transform: `translate(${x - q}px,${y - q}px)` });
-    const good = Math.abs(time - s) < near;
-    put(ring, r, good ? '#8dffa8' : '#fff', 5); put(goal, 50, good ? '#8dffa8' : '#ffd070', 8);
-    text.innerHTML = `${label}<br>${glyph(0, key === 'C' ? 'K' : 'Space')}`;
-    text.style.transform = `translate(${x}px,${y - 130}px) translateX(-50%)`;
-    if (inp.hit('Space', 'KeyK', 'pad0', 'mouse0')) { ok = good; break; }
-  }
-  text.textContent = ok ? 'Hit!' : 'Missed';
-  text.style.color = ok ? '#8dffa8' : '#ff7060';
-  for (let w = 0.3; w > 0; ) w -= await fx.frame();
-  for (const e of [ring, goal, text]) e.remove();
-  cam.zoom = zoom;
-  return ok;
-};
-
 // ---------- Numbers for the comparison ----------
 const stats: Record<string, { turns: number; time: number; presses: number }> = {};
 let [since, presses] = [0, 0];
@@ -217,6 +193,6 @@ async function main() {
     }));
   };
   requestAnimationFrame(loop);
-  Object.assign(globalThis, { proto: { g, ui, cam, inp, active, screen: onScreen, test: strike1, dodgeTo, thrownTo, free } });
+  Object.assign(globalThis, { proto: { g, ui, cam, inp, active, screen: onScreen, test: strike1, use, dodgeTo, thrownTo, free } });
 }
 main().catch((e) => { document.body.append(Object.assign(document.createElement('pre'), { textContent: String(e.stack ?? e), style: 'position:fixed;top:0;background:#400' })); throw e; });

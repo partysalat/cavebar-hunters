@@ -17,6 +17,7 @@ export const inp = {
   up: (...c: string[]) => c.some((k) => released.has(k)),
   swallow: () => (pressed.clear(), released.clear()),
   poll,
+  force: false, // a test presses the button
 };
 const keys = new Set<string>(), queue = new Set<string>();
 let held = new Set<string>(), pressed = new Set<string>(), released = new Set<string>();
@@ -55,6 +56,7 @@ const stick = (x = 0, z = 0): V => {
 };
 function poll() {
   const now = new Set([...keys, ...queue]);
+  if (inp.force) { now.add('pad0'); inp.force = false; }
   const k = (c: string) => +now.has(c);
   let move: V = { x: k('KeyD') - k('KeyA'), z: k('KeyS') - k('KeyW') };
   const l = Math.hypot(move.x, move.z);

@@ -27,7 +27,7 @@ const along = (deg: number, units: number): V => ({ x: (Math.cos(rad(deg)) * uni
 const plus = (a: V, b: V): V => ({ x: a.x + b.x, z: a.z + b.z });
 const mix = (a: V, b: V, k: number): V => ({ x: a.x + (b.x - a.x) * k, z: a.z + (b.z - a.z) * k });
 /** The drawing at this time, and the place on the way to the next one */
-function momentOf(c: Clip<unknown>, t: number) {
+export function momentOf(c: Clip<unknown>, t: number) {
   const n = Math.max(0, c.drawings.findLastIndex((x) => x.at <= t + 1e-6));
   const [p, q] = [c.drawings[n], c.drawings[n + 1] ?? c.drawings[n]], u = Math.min(1, Math.max(0, (t - p.at) / (q.at - p.at || 1)));
   return { i: n, phase: p.phase, aside: p.aside, move: p.move + (q.move - p.move) * u, rise: p.rise + (q.rise - p.rise) * u };

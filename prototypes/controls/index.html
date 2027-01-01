@@ -38,10 +38,12 @@
       #msg { top: 24%; left: 50%; transform: translateX(-50%); font-size: 20px; font-weight: 700; text-shadow: 0 0 4px #000, 0 2px 4px #000; }
       .unit { left: 0; top: 0; text-align: center; font-size: 12px; text-shadow: 0 0 3px #000, 0 0 3px #000; white-space: nowrap; pointer-events: none; }
       .unit i { display: block; width: 54px; height: 5px; margin: 1px auto; background: #300; border: 1px solid #000; } .unit i b { display: block; height: 100%; background: #6ac04a; } .unit.dino i b { background: #d05038; }
+      .pop kbd { text-shadow: none; }
       .pop { left: 0; top: 0; font-size: 20px; font-weight: 800; text-shadow: 0 0 3px #000, 0 0 3px #000, 0 2px 3px #000; pointer-events: none; white-space: nowrap; }
       #wheel { left: 50%; top: 45%; width: 0; height: 0; } #wheel .ab { position: absolute; margin: -24px 0 0 -52px; }
       #wheel p { position: absolute; width: 220px; margin: -22px 0 0 -110px; text-align: center; text-shadow: 0 0 4px #000, 0 0 4px #000; }
       #pads { bottom: 88px; right: 16px; width: 440px; height: 150px; } #pads .ab { position: absolute; }
+      #dark { inset: 0; pointer-events: none; opacity: 0; transition: opacity .3s; background: radial-gradient(circle at 50% 50%, transparent 28%, #050407d0 75%); } #dark.on { opacity: 1; }
       .ring { left: 0; top: 0; border-radius: 50%; box-sizing: border-box; pointer-events: none; }
     </style>
   </head>

@@ -1,6 +1,7 @@
 // PROTOTYPE - throwaway (JK-35). Just enough rules from the ticket "Hero combat kits" to judge the controls.
 import type { Drawn } from '../../src/draw/index.ts';
 import type { V } from './input.ts';
+import type { Rules } from './moves.ts';
 import { D, ROCKS, W } from './stage.ts';
 
 export interface Ability {
@@ -15,6 +16,7 @@ export interface Unit {
   cd: Record<string, number>; st: { root?: boolean; stun?: boolean; half?: boolean; smoke?: boolean; blind?: boolean; haunt?: boolean; taunt?: Unit; focus?: Unit; guard?: Unit; bait?: V };
   heavy?: boolean; opp: boolean; dice: [number, number, number]; reach: number;
   lift: number; off: V; walking: boolean; shake: number; push: number;
+  plane?: [number, number]; // meters to the right and up on the picture: a rider
   act?: { key: (yaw: number) => string; yaw: number; make: (yaw: number) => Drawn }; // the drawing of an attack
 }
 const MELEE = 1.2;
@@ -82,7 +84,7 @@ export const fx = {
   frame: null! as () => Promise<number>, // seconds
   attack: null! as (u: Unit, t: Unit, hit: () => void | Promise<void>, roll: Roll, o: { stays: boolean; thrown: boolean; spot: boolean }) => Promise<void>,
   pop: null! as (u: V, text: string, color?: string) => void,
-  press: null! as (t: Unit, label: string) => Promise<boolean>,
+  daring: null! as (u: Unit, a: Ability, t: Unit, rules: Rules) => Promise<void>,
   turn: null! as () => void,
 };
 export async function wait(s: number) { while (s > 0) s -= await fx.frame(); }
@@ -341,23 +343,25 @@ export async function use(u: Unit, a: Ability, t?: Unit, p?: V) {
   isOver();
 }
 async function daring(u: Unit, a: Ability, t: Unit) {
-  for (let i = 1; i <= a.presses!; i++) {
-    const ok = await fx.press(t, `${a.name}${a.presses! > 1 ? ` ${i}/${a.presses}` : ''}`);
-    if (!ok) {
-      fx.pop(u, 'missed!', '#ff7060');
+  const over = { x: 2 * t.x - u.x, z: 2 * t.z - u.z };
+  let won = false;
+  await fx.daring(u, a, t, {
+    land: free(over, u) ? over : undefined,
+    hit: async (i) => {
+      won = i === a.presses;
+      if (a.id === 'snare' && i === 2) return slide(t, { x: u.x - t.x, z: u.z - t.z }, edge(u, t) - 0.3);
+      hurt(t, roll(a.dice!), a.name);
+      if (a.id === 'ride' && i === 3 && t.hp) { t.st.stun = true; fx.pop(t, 'stunned', '#ffe070'); }
+      if (a.id === 'eye') t.st.blind = true;
+    },
+    miss: async () => {
       if (a.id === 'ride') { hurt(u, d(6), 'thrown off'); u.st.half = true; }
       if (a.id === 'snare') await slide(u, { x: t.x - u.x, z: t.z - u.z }, edge(u, t) - 0.3);
       if (a.id === 'eye') t.st.focus = u;
       if (a.id === 'leap') u.st.half = true;
-      return;
-    }
-    if (a.id === 'snare' && i === 2) await slide(t, { x: u.x - t.x, z: u.z - t.z }, edge(u, t) - 0.3);
-    else hurt(t, roll(a.dice!), a.name);
-    if (a.id === 'ride' && i === 3) { t.st.stun = true; fx.pop(t, 'stunned', '#ffe070'); }
-    if (a.id === 'eye') t.st.blind = true;
-    if (!t.hp) return;
-  }
-  if (a.id === 'leap') { const b = { x: 2 * t.x - u.x, z: 2 * t.z - u.z }; if (free(b, u)) Object.assign(u, b); face(t, u); face(u, t); }
+    },
+  });
+  if (won && a.id === 'leap' && t.hp) { face(t, u); face(u, t); }
 }
 
 // ---------- Turns ----------
