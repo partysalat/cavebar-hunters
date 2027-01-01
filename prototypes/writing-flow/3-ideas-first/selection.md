@@ -1,0 +1,3 @@
+- **a: 6. The one who comes along** (a figure of speech taken literally): Borr treats the hunger as a badly mannered Guest, which fits a world with Spirits, works in very short question-and-answer bubbles, and ends with a warm empty seat.
+- **b: 3. The short story** (deadpan anticlimax): "I carried a stone. Uphill." uses the pause between two bubbles and the payment rule of the Cavebar, and the joke falls on the vanity of Ulf while Borr takes Pebble fully seriously.
+- **c: 10. The stone said it differently** (a rehearsed plan against reality): it gives the one choice a comic reason, because each answer is the wrong one, and the served conversation has a touching reason for few words.
