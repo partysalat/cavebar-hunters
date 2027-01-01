@@ -17,7 +17,7 @@ A task a Guest gives the Heroes: bring back what a certain dish or drink needs, 
 _Avoid_: Mission, job, order, request, contract
 
 **Quest Item**:
-A special food item that exists for one Quest only. It appears in a Lair while that Quest is active, and it is not an Ingredient.
+A special food item that exists for one Quest only. It appears in the Wilds or in a Lair while that Quest is active, and it is not an Ingredient.
 _Avoid_: Quest Ingredient, key item, loot
 
 **Hero**:
@@ -37,7 +37,7 @@ The four Heroes as one group on a Hunt.
 _Avoid_: Team, squad
 
 **Hunt**:
-One trip from the Cavebar through the Wilds into a Lair and back. It is the main gameplay.
+One trip from the Cavebar into the Wilds or a Lair, and back. It is the main gameplay.
 _Avoid_: Run, mission, expedition, raid
 
 **Wilds**:
@@ -45,7 +45,7 @@ The outdoor land between the Cavebar and the Lairs. It lies between the lands of
 _Avoid_: Open world, overworld, map
 
 **Lair**:
-The place where dinosaurs live and where a Hunt happens.
+A place in the Wilds where many Dinos live and where a Boss Dino rules.
 _Avoid_: Dungeon, level, map
 
 **Campfire**:
@@ -53,15 +53,15 @@ The one place in a Lair where the Party can rest during a Hunt.
 _Avoid_: Camp, checkpoint, save point
 
 **Gathering Spot**:
-A place in a Lair where a Hero with the right Role can collect an Ingredient.
+A place in the Wilds or in a Lair where a Hero with the right Role can collect an Ingredient.
 _Avoid_: Node, resource point, harvest point
 
 **Dino**:
-An enemy creature in a Lair.
+An enemy creature in the Wilds or in a Lair.
 _Avoid_: Dinosaur, monster, mob
 
 **Boss Dino**:
-The strongest Dino of a Lair, met at the end of a Hunt.
+The strongest Dino of a Lair. The Party beats it only once.
 _Avoid_: Boss, end boss
 
 **Daring Move**:
@@ -97,7 +97,7 @@ The conditions shown at the start of an Encounter that improve the dropped Ingre
 _Avoid_: Challenges, achievements, objectives
 
 **Ingredient**:
-An item the Party brings back from a Hunt for use in the Cavebar. A Dino drops it, or the Party gathers it in a Lair.
+An item the Party brings back from a Hunt for use in the Cavebar. A Dino drops it, or the Party gathers it in the Wilds or in a Lair.
 _Avoid_: Loot, resource, material
 
 **Role**:
