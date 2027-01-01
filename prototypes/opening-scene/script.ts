@@ -39,7 +39,7 @@ const game = (x: number, z: number, high = 7.5, closer = 0, turn = 0): Step => {
   return [x - Math.sin((turn * Math.PI) / 180) * back, 1, z - Math.cos((turn * Math.PI) / 180) * back, LOOK, turn, far(h / (Math.max(1, Math.round(h / high)) + closer), 15), 15];
 };
 
-export type CamId = 'A' | 'B' | 'C' | 'D';
+export type CamId = 'A' | 'B' | 'C' | 'D' | 'E';
 interface Flight {
   name: string;
   flight: [t: number, ...Step][]; // seconds from the start
@@ -47,7 +47,12 @@ interface Flight {
   out: number; // seconds to the normal camera at the end
   ash: 'late' | 'led'; // Granny Ash comes in at the end, or the camera follows her from the start
 }
-export const CAMS = (): Record<CamId, Flight> => ({
+/** E = the flight of C, and inside the whip pans of D */
+export const CAMS = (): Record<CamId, Flight> => {
+  const all = shots();
+  return { ...all, E: { ...all.D, name: 'Behind Granny Ash, then whip pans', flight: all.C.flight, ash: 'led' } };
+};
+const shots = (): Record<Exclude<CamId, 'E'>, Flight> => ({
   A: {
     name: 'One shot, low through the door',
     flight: [
