@@ -9,7 +9,7 @@ The bar the Heroes own. It is their home base and the reason they hunt.
 _Avoid_: Tavern, pub, base
 
 **Guest**:
-A person who visits the Cavebar and can give the Heroes Quests.
+A person who visits the Cavebar and can give the Heroes Quests. A Guest can also be outside, near the Cavebar or in the Wilds.
 _Avoid_: Customer, patron, client, visitor
 
 **Quest**:
