@@ -17,5 +17,6 @@ What the user decided after the first test:
 - Variant B, made for the mouse first.
 - A walk spends movement at once.
 - The Action ends the walk. A Hero cannot walk, act and walk away. Dash gives movement, and Hop Back is still possible.
+- The target of an attack stays where it lands. A Dodge moves it about 1 m and keeps the distance to the attacker. A normal hit does not move it. A natural 20 throws it up to 3.5 m.
 
 `scene.ts` plays an attack with the rules of JK-25 and JK-30. `worker.ts` draws the pictures.

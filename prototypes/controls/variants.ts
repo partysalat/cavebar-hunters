@@ -103,7 +103,7 @@ function walkAndBar(): Variant {
         g.moveLeft = Math.max(0, g.moveLeft - Math.min(long(path), costTo(f, u) || long(path)));
         for (const e of guardsOn(u, path)) { const end = { x: u.x, z: u.z }; await reactTo(u, { x: e.x + e.r + u.r, z: e.z }, end); }
       }
-      if (a && u.hp) await use(u, a, t, p);
+      if (a && u.hp && !check(u, a, t, p)) await use(u, a, t, p); // a natural 20 can throw the Hero out of range
     });
     if (a) { f = field(u, g.moveLeft); sel = -1; spot = undefined; }
   }

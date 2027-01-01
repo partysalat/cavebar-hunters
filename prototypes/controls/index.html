@@ -9,6 +9,7 @@
       canvas { display: block; }
       #ui > * { position: fixed; }
       .box { background: #120d0acc; border: 1px solid #5a4630; border-radius: 6px; padding: 6px 10px; }
+      #turn, #hints, #log, #order, #msg, #die { pointer-events: none; } /* a click goes to the ground behind them */
       #order { top: 8px; left: 50%; transform: translateX(-50%); display: flex; gap: 4px; }
       #order span { padding: 3px 8px; border-radius: 4px; background: #241a12cc; border: 1px solid #5a4630; }
       #order .now { background: #d8a848; color: #1a1008; font-weight: 700; }

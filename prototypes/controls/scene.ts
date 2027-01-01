@@ -8,7 +8,7 @@ import {
   type Armed, type Clip, type DinoLook, type Drawn, type HeroAttack, type HeroPose, type Weapon,
 } from '../../src/draw/index.ts';
 import type { HeroId } from '../../src/game/index.ts';
-import { behind, fx, gap, room, type Roll, type Unit } from './game.ts';
+import { behind, dodgeTo, fx, gap, room, thrownTo, type Roll, type Unit } from './game.ts';
 import type { V } from './input.ts';
 import { cam, createSprite, drawing, picture } from './stage.ts';
 
@@ -76,7 +76,7 @@ async function settle(u: Unit) {
   Object.assign(u, { off: { x: 0, z: 0 }, walking: false, heading });
 }
 
-export async function attack(u: Unit, t: Unit, onHit: () => void | Promise<void>, roll: Roll, o: { stays: boolean; thrown: boolean }) {
+export async function attack(u: Unit, t: Unit, onHit: () => void | Promise<void>, roll: Roll, o: { stays: boolean; thrown: boolean; spot: boolean }) {
   const { hit, crit, close } = roll, big = (crit || close) && !o.thrown /* no scene for a throw yet */, result = crit && !o.thrown ? 'natural20' : hit ? 'hit' : 'miss';
   const hero = u.side === 'hero', l = gap(u, t) || 1, dir = (Math.atan2(t.z - u.z, t.x - u.x) * 180) / Math.PI, way = { x: (t.x - u.x) / l, z: (t.z - u.z) / l };
   const armed = (x: Unit): Armed => ({ hero: HEROES[x.id as HeroId], weapon: WEAPON[x.id as HeroId] });
@@ -101,21 +101,31 @@ export async function attack(u: Unit, t: Unit, onHit: () => void | Promise<void>
   if (!flies && gap(u.off, strike) < 1) {
     first = NEAR[u.id] ?? 0;
     if (u.id === 'capskull') { // steps back, so that it can run
-      const back = room(u, { x: -way.x, z: -way.z }, 3);
+      const free = room(u, { x: -way.x, z: -way.z }, 3);
       u.walking = true;
-      for (let m = 0; m < back; m += 6 * (await fx.frame())) u.off = { x: -way.x * m, z: -way.z * m };
+      for (let m = 0; m < free; m += 6 * (await fx.frame())) u.off = { x: -way.x * m, z: -way.z * m };
       u.walking = false;
     }
   } else if (o.thrown) first = NEAR[u.id] ?? 0;
   const from = u.off, m0 = ours.drawings[first].move || -1;
   const side = Math.cos(rad(dir)) >= 0 ? 1 : -1; // to the side that is nearer to the camera
-  const aside = kind || u.id === 'capskull' || u.id === 'nest-nicker';
-  const leap = !hit ? dir + (aside ? 90 * side : 180) : dir + 180 + (u.id === 'honeyback' ? 50 * side : 0);
+  const back = dir + 180 + (u.id === 'honeyback' ? 50 * side : 0);
   const base = t.side === 'dino' && behind(u, t) ? t.heading : dir + 180; // from behind, the Dino does not see it
   const [tScale, last] = [hero ? scale : 1, theirs.drawings[theirs.drawings.length - 1]];
+  // ---------- Where the target lands. It stays there. ----------
+  const target = { x: t.x, z: t.z }, far = last.move * tScale; // the reaction moves so many units
+  const dodge = !hit && far && !o.spot ? dodgeTo(u, t) : null;
+  const thrown = result === 'natural20' && far && !o.stays ? thrownTo(u, t, along(back, Math.sign(far) * UNITS), Math.abs(far) / UNITS) : null;
+  const land = dodge?.at ?? thrown ?? target, turned = dodge?.side ?? side;
+  /** A normal hit: a small stagger, and then back on its place before the animation ends */
+  const placeOf = (move: number, air: number) => {
+    if (o.stays && hit) return { x: 0, z: 0 };
+    if (result === 'hit') return along(back, move * tScale * 0.35 * Math.min(1, Math.max(0, (theirs.dur - air) / 0.5)));
+    return far ? mix({ x: 0, z: 0 }, { x: land.x - target.x, z: land.z - target.z }, move / last.move) : { x: 0, z: 0 };
+  };
   // ---------- Camera ----------
   const still = { x: cam.x, z: cam.z, up: 0, zoom: 1, turn: 0 }, origin = plus(u, strike);
-  const path = big ? cameraPath(u, crit, at * UNITS, Math.abs(last.move) * tScale) : [];
+  const path = big ? cameraPath(u, crit, at * UNITS, gap(land, target) * UNITS) : [];
   const view = (k: CameraKey) => { if (k.length === 2) return still; const g = along(dir, k[1]); return { x: origin.x + g.x, z: origin.z + g.z, up: k[2] / UNITS - 0.2, zoom: k[3], turn: k[4] }; };
   const cameraAt = (s: number) => {
     const n = path.findLastIndex((k) => k[0] <= s);
@@ -128,7 +138,7 @@ export async function attack(u: Unit, t: Unit, onHit: () => void | Promise<void>
   const turnAt = (s: number) => (big ? cameraAt(s).turn : 0);
   const delay = ours.hit - theirs.hit + (close ? LATE : 0);
   ours.drawings.forEach((d, i) => { if (i >= first) { const yaw = snap(dir + turnAt(d.at - ours.hit)); picture(keyOf('a', i, yaw), () => ourDraw(i)(yaw)); } });
-  theirs.drawings.forEach((d, i) => { const yaw = snap(base - 45 * side * d.aside + turnAt(d.at + delay - ours.hit)); picture(keyOf('t', i, yaw), () => theirDraw(i)(yaw)); });
+  theirs.drawings.forEach((d, i) => { const yaw = snap(base - 45 * turned * d.aside + turnAt(d.at + delay - ours.hit)); picture(keyOf('t', i, yaw), () => theirDraw(i)(yaw)); });
   for (let w = 0; w < 1.5 && drawing(); ) w += await fx.frame();
   // ---------- The scene ----------
   const pace = (left: number) => { // how fast the time goes
@@ -145,7 +155,6 @@ export async function attack(u: Unit, t: Unit, onHit: () => void | Promise<void>
     return now.phase === 'start' || now.phase === 'strike' ? mix(from, strike, 1 - now.move / m0) : plus(strike, along(dir, now.move * (hero ? 1 : scale)));
   };
   let reaction: void | Promise<void> = undefined, landed = false, time = ours.drawings[first].at;
-  const target = { x: t.x, z: t.z };
   die.hidden = false;
   while (time < end) {
     const s = time - ours.hit, left = -s;
@@ -158,8 +167,8 @@ export async function attack(u: Unit, t: Unit, onHit: () => void | Promise<void>
     // target
     const air = time - delay, then = momentOf(theirs, air);
     if (air >= 0 && air < theirs.dur) {
-      t.act = { key: (yaw) => keyOf('t', then.i, yaw), yaw: base - 45 * side * then.aside, make: theirDraw(then.i) };
-      t.off = o.stays && hit ? { x: 0, z: 0 } : along(leap, then.move * tScale);
+      t.act = { key: (yaw) => keyOf('t', then.i, yaw), yaw: base - 45 * turned * then.aside, make: theirDraw(then.i) };
+      t.off = placeOf(then.move, air);
       t.lift = then.rise / UNITS;
       t.push = !hero && s > -0.09 && !(hit && (u.id === 'nest-nicker' || (u.id === 'honeyback' && s < 0.2))) ? 1.4 : 0; // the jaws and the tail must be visible when they hit
     } else if (air >= theirs.dur) t.act = undefined;
@@ -187,7 +196,7 @@ export async function attack(u: Unit, t: Unit, onHit: () => void | Promise<void>
     const puff = live(theirs, air, 'stomp');
     if (puff && !(o.stays && hit)) {
       const k = Math.floor((air - puff.at) * FPS), yaw = snap(base + cam.turn);
-      dust.show(`dust,${k},${yaw},${keyOf('t', puff.i, 0)}`, () => ({ items: fxItems('stomp', k, 0.9, { hit: [0, 0], feet: hero ? dinoFeet(look, theirs.drawings[puff.i].pose as DinoPose, yaw) : [[-14, 0], [14, 0]] }, false), ramps: FX_RAMPS }), plus(target, along(leap, puff.move * tScale)), { push: 0.2 });
+      dust.show(`dust,${k},${yaw},${keyOf('t', puff.i, 0)}`, () => ({ items: fxItems('stomp', k, 0.9, { hit: [0, 0], feet: hero ? dinoFeet(look, theirs.drawings[puff.i].pose as DinoPose, yaw) : [[-14, 0], [14, 0]] }, false), ramps: FX_RAMPS }), plus(target, placeOf(puff.move, puff.at)), { push: 0.2 });
     } else dust.hide();
     // die
     const done = left <= FREE;
@@ -199,6 +208,7 @@ export async function attack(u: Unit, t: Unit, onHit: () => void | Promise<void>
   die.hidden = true;
   cam.scene = undefined; cam.shake = 0;
   for (const x of [u, t]) Object.assign(x, { act: undefined, lift: 0, push: 0 });
+  if (!(o.stays && hit)) Object.assign(t, land, { off: { x: 0, z: 0 } });
   await reaction;
-  await Promise.all([settle(u), settle(t)]);
+  await settle(u);
 }

@@ -80,7 +80,7 @@ export const say = (t: string) => { g.log.push(t); if (g.log.length > 9) g.log.s
 /** What the picture does. main.ts fills this in. */
 export const fx = {
   frame: null! as () => Promise<number>, // seconds
-  attack: null! as (u: Unit, t: Unit, hit: () => void | Promise<void>, roll: Roll, o: { stays: boolean; thrown: boolean }) => Promise<void>,
+  attack: null! as (u: Unit, t: Unit, hit: () => void | Promise<void>, roll: Roll, o: { stays: boolean; thrown: boolean; spot: boolean }) => Promise<void>,
   pop: null! as (u: V, text: string, color?: string) => void,
   press: null! as (t: Unit, label: string) => Promise<boolean>,
   turn: null! as () => void,
@@ -198,7 +198,8 @@ export async function strike(a: Unit, t: Unit, dice: [number, number, number], r
     if (t.id === 'borr' && a.st.taunt) n = Math.ceil(n / 2);
     hurt(t, n, why);
     if (t.hp) await then?.();
-  }, r, { stays: pushes, thrown: why === 'Bola' });
+  }, r, { stays: pushes, thrown: why === 'Bola', spot: why === 'opportunity attack' });
+  if (t.hp && r.crit && !pushes) await sprung(t);
   a.st.blind = false;
 }
 export const face = (a: Unit, t: V) => { if (gap(a, t) > 0.01) a.heading = (Math.atan2(t.z - a.z, t.x - a.x) * 180) / Math.PI; };
@@ -220,8 +221,9 @@ export async function walkPath(u: Unit, path: V[], speed = 5): Promise<boolean> 
         const k = Math.min(1, (speed * (await fx.frame())) / gap(u, p));
         const next = { x: u.x + (p.x - u.x) * k, z: u.z + (p.z - u.z) * k };
         face(u, p);
-        await reactTo(u, u, next);
-        if (!u.hp) return false;
+        const was = { x: u.x, z: u.z };
+        await reactTo(u, was, next);
+        if (!u.hp || gap(u, was) > 0.01) return false; // a natural 20 threw it off its path
         Object.assign(u, next);
         if (await sprung(u)) return false;
       }
@@ -247,6 +249,22 @@ export function room(u: Unit, dir: V, max: number) {
   let m = 0;
   while (m < max && !blocked(u.x + dir.x * (m + 0.2), u.z + dir.z * (m + 0.2), u)) m += 0.2;
   return m;
+}
+/** Where the target of a miss lands: about 1 m to the side, as far from the attacker as before. null = it jumps on the spot. */
+export function dodgeTo(u: Unit, t: Unit): { at: V; side: number } | null {
+  const l = gap(u, t), a = Math.atan2(t.z - u.z, t.x - u.x);
+  for (const step of [1, 0.6]) {
+    const both = [1, -1].map((side) => { const b = a + side * 2 * Math.asin(Math.min(1, step / 2 / l)); return { at: { x: u.x + Math.cos(b) * l, z: u.z + Math.sin(b) * l }, side }; });
+    both.sort((p, q) => (q.at.z - p.at.z) * (t.side === 'hero' ? 1 : -1)); // a Hero jumps to the camera, a Dino away from it
+    for (const c of both) if (free(c.at, t) && straight(t, c.at, t) && !g.traps.some((p) => gap(p, c.at) < 0.5 + t.r)) return c;
+  }
+  return null;
+}
+/** Where the target of a natural 20 lands: `m` meters along `dir`, or the last free place before that */
+export function thrownTo(u: Unit, t: Unit, dir: V, m: number): V {
+  const most = t.heavy ? 1.5 : u.id === 'honeyback' ? 5 : 3.5;
+  for (let s = Math.min(m, most); s > 0; s -= 0.1) { const p = { x: t.x + dir.x * s, z: t.z + dir.z * s }; if (free(p, t)) return p; }
+  return { x: t.x, z: t.z };
 }
 async function sprung(u: Unit) {
   const i = u.side === 'dino' ? g.traps.findIndex((t) => gap(t, u) < 0.5 + u.r * 0.6) : -1;

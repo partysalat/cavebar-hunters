@@ -2,7 +2,7 @@
 // Three variants on one page: ?variant=A | B | C. `&hero=tikk|borr|orm|ulf` picks the first Hero.
 import { DINO_ANIMS, dinoPoseAt, HERO_ANIMS, heroPoseAt, HEROES, placeDino, placeHero, type Drawn } from '../../src/draw/index.ts';
 import type { HeroId } from '../../src/game/index.ts';
-import { active, fx, g, ready, startGame, strike, type Unit } from './game.ts';
+import { active, dodgeTo, free, fx, g, ready, startGame, strike, thrownTo, type Unit } from './game.ts';
 import { glyph, inp } from './input.ts';
 import { attack, DINOS, snap, WEAPON } from './scene.ts';
 import { cam, createSprite, ground, moveCamera, onScreen, render, startStage } from './stage.ts';
@@ -217,6 +217,6 @@ async function main() {
     }));
   };
   requestAnimationFrame(loop);
-  Object.assign(globalThis, { proto: { g, ui, cam, inp, active, screen: onScreen, test: strike1 } });
+  Object.assign(globalThis, { proto: { g, ui, cam, inp, active, screen: onScreen, test: strike1, dodgeTo, thrownTo, free } });
 }
 main().catch((e) => { document.body.append(Object.assign(document.createElement('pre'), { textContent: String(e.stack ?? e), style: 'position:fixed;top:0;background:#400' })); throw e; });
