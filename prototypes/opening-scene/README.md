@@ -12,6 +12,8 @@ Run `npm run dev` in the repo root. Open `/prototypes/opening-scene/?variant=A`.
 | D | Fast and low through the door, a cut, then whip pans with the camera of the game | After his line the time stops: the Hero as a cut-out, his name on a band in his color | Continue alone | 6 s |
 | E | Calm behind Granny Ash, then fast past her and through the door. No cut: low in front of each Hero. It climbs to the camera of the game for Granny Ash | As D | Continue alone | 8 s |
 
+E also shows a first draft of the logo (`logo.ts`) on the way to the Cavebar.
+
 In D and E, Space ends a freeze early.
 
 The bar at the bottom mixes the parts. The URL keeps the mix.

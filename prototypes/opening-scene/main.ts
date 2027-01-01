@@ -2,6 +2,7 @@
 // Five versions on one page: ?variant=A|B|C|D|E. Each part can also be mixed: &cam=A|B|C|D|E &card=A|B|C|D &press=wait|alone &flight=6|8|9|13 &bars=on|off.
 import { blinks, mouthFor, type Expr } from '../../src/draw/index.ts';
 import { drawing, HIGH, NAME, stopped, type Seen } from './cast.ts';
+import { logo } from './logo.ts';
 import { BEATS, buildRail, camAt, CAMS, Clock, crash, FREEZE, homeCam, LEAVE, ROOM, setScreen, SPOT, type CamId, type Who } from './script.ts';
 import { cameraOf, createSprite, look, onScreen, picture, plant, render, shown, startStage } from './stage.ts';
 import { bubble, card, CARDS, figure, freeze, sticker, type Anchor, type CardId } from './ui.ts';
@@ -144,6 +145,7 @@ function show(dt: number) {
   pen.fillStyle = '#050304';
   pen.fillRect(0, 0, W, edge);
   pen.fillRect(0, H - edge, W, edge);
+  if (state.cam === 'E' && clock.beat < 0) logo(pen, clock.head / clock.rail.flight);
   const anchor = (who: Who): Anchor => {
     // The flat picture of a person faces the camera, so its top is not straight above the feet
     const { x, z } = all[who], tilt = (c.pitch * Math.PI) / 180, yaw = (c.yaw * Math.PI) / 180, h = HIGH[who];
@@ -177,12 +179,13 @@ async function main() {
     if (clock.rail) clock.rail = buildRail(state.cam, +state.flight);
   });
   // No tree stands in the way of a camera
-  const way = (['A', 'B', 'C', 'D'] as CamId[]).flatMap((id) => { const r = buildRail(id, 9); return Array.from({ length: 120 }, (_, i) => cameraOf(camAt(r.keys, i * 0.1))); });
+  const way = (['A', 'B', 'C', 'D', 'E'] as CamId[]).flatMap((id) => { const r = buildRail(id, 9); return Array.from({ length: 120 }, (_, i) => cameraOf(camAt(r.keys, i * 0.1))); });
   plant(way);
   showBar();
   restart();
   // Draw the common pictures first, so the scene does not stop for them
   const pause = () => new Promise((r) => setTimeout(r));
+  logo(pen, 0);
   for (const who of ['borr', 'ulf', 'tikk', 'orm'] as const) {
     figure(who); figure(who, true);
     sticker(...stopped(who));

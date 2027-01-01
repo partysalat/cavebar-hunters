@@ -59,8 +59,8 @@ export const CAMS = (): Record<CamId, Flight> => {
     name: 'Behind Granny Ash, then low in front of each Hero', out: 1, ash: 'ahead',
     flight: [
       [0, pathX(34), 3, 34, 24, -16, 28, 36],
-      [2.6, pathX(19), 1.6, 19, 20, -8, 11, 36],
-      [5.5, pathX(13), 1.5, 13, 14, 4, 8.5, 36],
+      [2.6, pathX(19), 3.1, 19, 14, -8, 11, 36], // looks over Granny Ash, so the logo has room above her
+      [5.5, pathX(13), 2.4, 13, 11, 4, 8.5, 36],
       [7, 1, 1.5, 5, 10, 0, 7, 36],
       [8, -0.4, 1.4, -1, 10, 3, 5.6, 36],
     ],
