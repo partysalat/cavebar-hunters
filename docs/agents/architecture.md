@@ -8,9 +8,9 @@ The game is one npm package. Each layer is a folder in `src/`.
 
 | Layer | Owns | Can import |
 |-|-|-|
-| `game` | Rules and state | Nothing outside `game` |
+| `game` | Rules and state | Nothing outside `game`. One exception: `game/dialogue` can import `inkjs`. |
 | `draw` | Skeletons, motion, pixel drawing | Nothing outside `draw` |
-| `content` | Dinos, abilities, status effects, Ingredients, Quests and their looks | `game`, `draw`, other content |
+| `content` | Dinos, abilities, status effects, Ingredients, Quests, Guests, Scenes, their looks and texts | `game`, `draw`, other content |
 | `view` | three.js, sprites, camera, effects, HUD, speech, audio | `game` (read only), `draw` |
 | `app` | Startup, main loop, input devices, content discovery | Everything |
 
@@ -74,6 +74,8 @@ src/content/dinos/capskull/
   sound.ts   sounds
 ```
 
+The files depend on the kind of content. See [quests.md](quests.md) for Quests, Guests, Scenes, dialogue and text in two languages.
+
 - To add an item, add a folder. `app` finds it automatically, so do not edit a list.
 - To refer to another item, import it. Do not write its ID as text.
 - In dev mode, an error in the content stops the game at startup.
@@ -89,6 +91,7 @@ A start point is a small file in `starts/`. It can import `game` and `content`. 
 - Open one with `?start=<name>`, or select it from the list in dev mode.
 - Add a start point for each feature that a person must see or try.
 - Put the URL of the start point in the pull request.
+- A Quest needs no own start point. See "Preview" in [quests.md](quests.md).
 
 ## Tests and checks
 

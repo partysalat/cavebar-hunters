@@ -20,6 +20,10 @@ _Avoid_: Mission, job, order, request, contract
 A special food item that exists for one Quest only. It appears in the Wilds or in a Lair while that Quest is active, and it is not an Ingredient.
 _Avoid_: Quest Ingredient, key item, loot
 
+**Scene**:
+A dialogue that plays one time only, at a fixed moment. It can be a story moment, a talk between two Heroes, or one line at a first time.
+_Avoid_: Cutscene, event, banter
+
 **Hero**:
 One of the four playable characters who own the Cavebar.
 _Avoid_: Caveman, viking, character, party member
