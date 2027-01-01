@@ -13,7 +13,7 @@ A person who visits the Cavebar and can give the Heroes Quests.
 _Avoid_: Customer, patron, client, visitor
 
 **Quest**:
-A task a Guest gives the Heroes: bring back what a certain dish or drink needs, for a reward. Most Quests need Quest Items, and some need a high-quality Ingredient.
+A task a Guest gives the Heroes: bring back what a certain Dish needs, for a reward. Most Quests need Quest Items, and some need a high-quality Ingredient.
 _Avoid_: Mission, job, order, request, contract
 
 **Quest Item**:
@@ -99,6 +99,18 @@ _Avoid_: Challenges, achievements, objectives
 **Ingredient**:
 An item the Party brings back from a Hunt for use in the Cavebar. A Dino drops it, or the Party gathers it in the Wilds or in a Lair.
 _Avoid_: Loot, resource, material
+
+**Dish**:
+One food or drink that a Hero makes for a Meal or for a Quest. A Dish for a Meal needs one Ingredient.
+_Avoid_: Recipe, drink (as a separate term), food item
+
+**Meal**:
+The Dishes that the Heroes and Guests share in the Cavebar before a Hunt. It gives the Party bonuses for that Hunt.
+_Avoid_: Feast (only for the final scene), buff, dinner
+
+**Menu Board**:
+The board in the Cavebar that shows the Dishes the Heroes can make for a Meal. It has an empty place for each Dish that they do not know yet.
+_Avoid_: Menu, recipe book, collection
 
 **Role**:
 A Hero's combat specialty. The four Roles are Brute, Archer, Trapper and Shaman.

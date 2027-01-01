@@ -85,3 +85,4 @@ These questions wait for the later story. Do not answer them in a Quest or a dia
 Approved hints:
 
 - The Stranger knows how to open the rockfall in the Sunken Larder: "Those rocks always fall the same way." This shows that they were there before. Do not explain how or when.
+- After the feast, the Stranger hangs the bare Golden Rib on an old hook in the stone over the counter. Nobody had noticed the hook, and the rib fits exactly. Do not explain who made the hook.
