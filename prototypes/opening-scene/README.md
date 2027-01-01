@@ -17,4 +17,6 @@ The bar at the bottom mixes the parts. The URL keeps the mix.
 
 Keys: Space continues, Esc skips, R starts again, the left and right arrows change the variant, H hides the bar. WASD moves Borr after the scene. `&post=off` removes the blur and the color grade on a slow computer.
 
+A browser with no WebGPU and no WebGL2 gets a plain 2D canvas: same camera, Heroes, bubbles and cards, but a simple room. `&backend=2d` forces it. On a phone, tap to continue and use the buttons in the bar.
+
 The camera of the game comes from `src/view/stage`. The turn and the zoom follow the `hero-skeleton` prototype. The room, the Wilds, the look of Granny Ash and the text are stand-ins.

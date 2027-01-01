@@ -3,7 +3,7 @@
 import { blinks, mouthFor, type Expr } from '../../src/draw/index.ts';
 import { drawing, HIGH, NAME, stopped, type Seen } from './cast.ts';
 import { BEATS, buildRail, camAt, CAMS, Clock, crash, FREEZE, homeCam, LEAVE, ROOM, setScreen, SPOT, type CamId, type Who } from './script.ts';
-import { cameraOf, createSprite, look, onScreen, picture, plant, render, startStage } from './stage.ts';
+import { cameraOf, createSprite, look, onScreen, picture, plant, render, shown, startStage } from './stage.ts';
 import { bubble, card, CARDS, figure, freeze, sticker, type Anchor, type CardId } from './ui.ts';
 
 const url = new URL(location.href);
@@ -47,8 +47,8 @@ function showBar() {
   const mixed = (Object.keys(state) as (keyof Mix)[]).some((k) => k in VARIANTS[variant] && state[k] !== VARIANTS[variant][k]);
   $('bar').innerHTML = `<button data-go="-1">&larr;</button><b>${variant}${mixed ? ' (mixed)' : ''}: ${VARIANTS[variant].name}</b><button data-go="1">&rarr;</button>`
     + CHOICES.map(([k, label, opts]) => `<label>${label} <select data-k="${k}" ${k === 'cam' || k === 'card' ? 'style="width:120px"' : ''}>${opts.map(([v, n]) => `<option value="${v}" ${state[k] === v ? 'selected' : ''}>${n}</option>`).join('')}</select></label>`).join('')
-    + '<button data-go="0">Again (R)</button>';
-  for (const b of $('bar').querySelectorAll<HTMLButtonElement>('button')) b.onclick = () => { b.blur(); +b.dataset.go! ? cycle(+b.dataset.go!) : restart(); };
+    + '<button data-go="0">Again (R)</button><button data-go="skip">Skip (Esc)</button>';
+  for (const b of $('bar').querySelectorAll<HTMLButtonElement>('button')) b.onclick = () => { b.blur(); if (b.dataset.go === 'skip') skip(); else +b.dataset.go! ? cycle(+b.dataset.go!) : restart(); };
   for (const s of $('bar').querySelectorAll('select')) s.onchange = () => { Object.assign(state, { [s.dataset.k!]: s.value }); s.blur(); save(); restart(); };
 }
 function save() {
@@ -158,10 +158,10 @@ function show(dt: number) {
   if (state.card !== 'D' && clock.card && clock.card.who !== 'ash') card(pen, k, state.card, clock.card.who, clock.card.sec, anchor(clock.card.who), box, edge);
   if (fade > 0) { pen.setTransform(1, 0, 0, 1, 0, 0); pen.globalAlpha = fade; pen.fillStyle = '#050304'; pen.fillRect(0, 0, W, H); pen.globalAlpha = 1; }
   const s = (n: number) => n.toFixed(1) + ' s';
-  const alone = clock.rail.end;
+  const alone = clock.rail.end + (clock.freezes ? 4 * FREEZE : 0);
   $('note').textContent = `PROTOTYPE - throwaway · ${backend} · ${Math.round(fps)} fps\n`
     + `${clock.done ? 'The player has control (WASD). The scene took' : 'Scene'} ${s(clock.real)}${clock.done ? '' : ` · flight ${s(clock.rail.flight)} · without a press ${s(alone)}`}\n`
-    + `Bubble ${Math.max(0, clock.beat + 1)} of ${BEATS.length} · Space: continue · Esc: skip · R: again\n\u2190 \u2192 version · H: hide this`;
+    + `Bubble ${Math.max(0, clock.beat + 1)} of ${BEATS.length} · Space or tap: continue · Esc: skip · R: again\n\u2190 \u2192 version · H: hide this`;
 }
 let [backend, fps] = ['', 60];
 
@@ -185,7 +185,7 @@ async function main() {
     await pause();
   }
   for (const yaw of [180, 270, 225, 315]) { for (let f = 0; f < 9; f++) picture(...drawing({ who: 'ash', yaw, walking: true, working: false, time: f / 12, expr: 'calm', blink: false })); await pause(); }
-  Object.assign(globalThis, { proto: { clock, state, tick, show, async jump(t: number) { restart(); for (let i = 0; clock.head < t && i < 9000; i++) { tick(1 / 30); if (clock.talking && clock.ready && clock.head >= clock.rail.close[clock.beat] - 0.05) clock.next(); } for (let i = 0; i < 2; i++) { await new Promise(requestAnimationFrame); show(4); } } } });
+  Object.assign(globalThis, { proto: { clock, state, shown, tick, show, async jump(t: number) { restart(); for (let i = 0; clock.head < t && i < 9000; i++) { tick(1 / 30); if (clock.talking && clock.ready && clock.head >= clock.rail.close[clock.beat] - 0.05) clock.next(); } for (let i = 0; i < 2; i++) { await new Promise(requestAnimationFrame); show(4); } } } });
   $('load').hidden = true;
   if (url.searchParams.has('still')) return; // for screenshots
   let last = performance.now();

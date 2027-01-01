@@ -6,6 +6,7 @@ import * as THREE from 'three/webgpu';
 import { draw, frameOf, hash, SPRITE_RES, UNITS, type Drawn } from '../../src/draw/index.ts';
 import { pixelTexture } from '../../src/view/stage/index.ts';
 import { floorTexture, rockTexture, type EnvTexture } from './env.ts';
+import { startFlat, type FlatSprite } from './flat.ts';
 import { pathX, ROOM, SPOT, type Cam } from './script.ts';
 
 const q = new URLSearchParams(location.search);
@@ -34,6 +35,7 @@ function env(tex: EnvTexture, rx: number, ry: number, color = '#ffffff', light =
   const at = uv().mul(vec2(rx, ry));
   m.colorNode = texture(tex.color, at).mul(uniform(new THREE.Color(color).multiplyScalar(light)));
   m.normalNode = normalMap(texture(tex.normal, at));
+  m.userData = { map: tex.color, tint: new THREE.Color(color).multiplyScalar(light) }; // for the 2D fallback
   return m;
 }
 /** A few colors as hard pixels */
@@ -84,10 +86,13 @@ function lump(r: number, seed: number, rough = 0.35, detail = 1) {
   }
   const g = new THREE.BufferGeometry().setIndex(idx).setAttribute('position', new THREE.Float32BufferAttribute(pts, 3));
   g.computeVertexNormals();
-  mesh(g, new THREE.MeshLambertNodeMaterial({ color: '#b98d5c' }), 0, 0, 0).castShadow = false;
+  mesh(g, new THREE.MeshLambertNodeMaterial({ color: '#b98d5c' }), 0, 0, 0).userData.skip = true;
   // Hills far away
+  const hills = new THREE.Group();
+  hills.name = 'hills';
+  scene.add(hills);
   const hill = new THREE.MeshLambertNodeMaterial({ color: '#7d8a6a', flatShading: true });
-  for (let i = 0; i < 15; i++) mesh(lump(13 + hash(i, 3) * 14, i, 0.25, 2), hill, (i - 7) * 17, -4, -62 - hash(i, 5) * 30).scale.y = 0.55 + hash(i, 4) * 0.5;
+  for (let i = 0; i < 15; i++) mesh(lump(13 + hash(i, 3) * 14, i, 0.25, 2), hill, (i - 7) * 17, -4, -62 - hash(i, 5) * 30, hills).scale.y = 0.55 + hash(i, 4) * 0.5;
 }
 /** Trees and rocks, except where a camera flies */
 export function plant(way: { x: number; y: number; z: number }[]) {
@@ -206,13 +211,15 @@ const fire = new THREE.PointLight('#ffa860', 0, 13, 1.4), still = new THREE.Poin
 const camera = new THREE.PerspectiveCamera(38, 1, 0.3, 320);
 const turn = new THREE.Euler();
 export const view = { yaw: 0, inside: 0 };
-const shown = { roof: 1, front: 1 };
+export const shown = { roof: 1, front: 1 };
 const U = { focus: uniform(10), range: uniform(8), bokeh: uniform(3), vignette: uniform(0.6) };
 export const cameraOf = (c: Cam) => {
   const [p, y] = [c.pitch, c.yaw].map(THREE.MathUtils.degToRad);
   return { x: c.x + Math.sin(y) * Math.cos(p) * c.dist, y: c.y + Math.sin(p) * c.dist, z: c.z + Math.cos(y) * Math.cos(p) * c.dist };
 };
+let lastCam: Cam;
 export function look(c: Cam, time: number, dt: number) {
+  lastCam = c;
   const at = cameraOf(c);
   camera.position.set(at.x, at.y, at.z);
   turn.set(-THREE.MathUtils.degToRad(c.pitch), THREE.MathUtils.degToRad(c.yaw), 0, 'YXZ');
@@ -225,7 +232,7 @@ export function look(c: Cam, time: number, dt: number) {
   [U.focus.value, U.range.value] = [c.dist, Math.max(5, c.dist * 0.55)];
 
   // The roof and the front wall go away when they are between the camera and the room.
-  const over = c.pitch > 40 && c.z < ROOM.d / 2 + 0.5; // the camera of the game looks into the room
+  const over = (c.pitch > 40 || at.y > 3.6) && c.z < ROOM.d / 2 + 0.5; // from above the door the camera looks into the room
   const room = over || at.z < ROOM.d / 2 + 1.2; // or the camera is in the door
   const go = (k: 'roof' | 'front', want: number) => (shown[k] += Math.max(-dt * 2.2, Math.min(dt * 2.2, want - shown[k])));
   go('roof', over || (room && at.y > 3.3) ? 0 : 1);
@@ -263,7 +270,7 @@ export function onScreen(x: number, y: number, z: number): [number, number] {
 }
 
 // ---------- Sprites ----------
-interface Pic { color: THREE.DataTexture; normal: THREE.DataTexture; x: number; y: number; w: number; h: number }
+interface Pic { img?: HTMLCanvasElement; color: THREE.DataTexture; normal: THREE.DataTexture; x: number; y: number; w: number; h: number }
 const pics = new Map<string, Pic>();
 const flip = (d: Uint8ClampedArray, w: number, h: number) => {
   const out = new Uint8Array(d.length);
@@ -279,6 +286,15 @@ export function picture(key: string, make: () => Drawn): Pic {
   }
   return p;
 }
+/** The picture as a canvas, for the 2D fallback */
+function canvasOf(p: Pic) {
+  if (p.img) return p.img;
+  const { width, height, data } = p.color.image as { width: number; height: number; data: Uint8Array };
+  p.img = Object.assign(document.createElement('canvas'), { width, height });
+  p.img.getContext('2d')!.putImageData(new ImageData(new Uint8ClampedArray(flip(new Uint8ClampedArray(data), width, height)), width, height), 0, 0);
+  return p.img;
+}
+const flatSprites: FlatSprite[] = [];
 const quad = new THREE.PlaneGeometry(1, 1).translate(0.5, 0.5, 0);
 export function createSprite(key: string, make: () => Drawn) {
   const first = picture(key, make);
@@ -291,6 +307,9 @@ export function createSprite(key: string, make: () => Drawn) {
   a.add(body);
   b.add(shade);
   b.rotation.y = Math.atan2(SUN.x, SUN.z);
+  body.userData.skip = shade.userData.skip = true;
+  const flat2d = {} as FlatSprite;
+  flatSprites.push(flat2d);
   const group = new THREE.Group().add(a, b);
   scene.add(group);
   return {
@@ -301,6 +320,7 @@ export function createSprite(key: string, make: () => Drawn) {
       a.rotation.copy(turn); // the flat picture faces the camera at every height of the flight
       group.position.set(x, 0.08, z);
       group.visible = Math.hypot(camera.position.x - x, camera.position.z - z) > 2.2 || camera.position.y > 5;
+      if (drawFlat) Object.assign(flat2d, { img: canvasOf(p), x: p.x, y: p.y, w: p.w, h: p.h, at: group.position, visible: group.visible });
     },
   };
 }
@@ -315,16 +335,29 @@ const pipeline = new THREE.RenderPipeline(renderer);
   pipeline.outputNode = vec4(graded.mul(mix(vec3(1), uniform(new THREE.Color('#3a1606')), smoothstep(0.3, 0.8, screenUV.sub(0.5).length()).mul(U.vignette))), 1);
 }
 const plain = q.get('post') === 'off';
-export const render = () => void (plain ? renderer.render(scene, camera) : pipeline.render());
+let drawFlat: ReturnType<typeof startFlat> | undefined;
+export const render = () => void (drawFlat ? drawFlat(lastCam, view.inside) : plain ? renderer.render(scene, camera) : pipeline.render());
 export async function startStage(resized: (w: number, h: number) => void) {
-  await renderer.init();
+  const canvas = renderer.domElement as HTMLCanvasElement;
+  try {
+    if (q.get('backend') === '2d') throw new Error('The URL asks for it');
+    await renderer.init();
+  } catch (e) {
+    console.warn('No WebGPU and no WebGL2, so the scene uses a 2D canvas.', e);
+    drawFlat = startFlat(canvas, scene, camera, [...flames, ...puffs], flatSprites);
+  }
   const size = () => {
-    renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
-    renderer.setSize(innerWidth, innerHeight);
+    const ratio = Math.min(devicePixelRatio, 2);
+    if (drawFlat) [canvas.width, canvas.height] = [Math.round(innerWidth * ratio), Math.round(innerHeight * ratio)];
+    else {
+      renderer.setPixelRatio(ratio);
+      renderer.setSize(innerWidth, innerHeight);
+    }
     camera.aspect = innerWidth / innerHeight;
-    resized(renderer.domElement.width, renderer.domElement.height);
+    resized(canvas.width, canvas.height);
   };
   addEventListener('resize', size);
   size();
+  if (drawFlat) return '2D canvas: no WebGPU and no WebGL2 here';
   return (renderer.backend as { isWebGPUBackend?: boolean }).isWebGPUBackend ? 'WebGPU' : 'WebGL2';
 }
