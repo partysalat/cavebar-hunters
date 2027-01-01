@@ -1,4 +1,5 @@
 // PROTOTYPE - throwaway (JK-35). Just enough rules from the ticket "Hero combat kits" to judge the controls.
+import type { Drawn } from '../../src/draw/index.ts';
 import type { V } from './input.ts';
 import { D, ROCKS, W } from './stage.ts';
 
@@ -13,7 +14,8 @@ export interface Unit {
   hp: number; max: number; ac: number; hit: number; move: number; kit: Ability[]; react: boolean;
   cd: Record<string, number>; st: { root?: boolean; stun?: boolean; half?: boolean; smoke?: boolean; blind?: boolean; haunt?: boolean; taunt?: Unit; focus?: Unit; guard?: Unit; bait?: V };
   heavy?: boolean; opp: boolean; dice: [number, number, number]; reach: number;
-  lift: number; off: V; walking: boolean; clip?: { key: string; i: number }; shake: number;
+  lift: number; off: V; walking: boolean; shake: number; push: number;
+  act?: { key: (yaw: number) => string; yaw: number; make: (yaw: number) => Drawn }; // the drawing of an attack
 }
 const MELEE = 1.2;
 const ab = (id: string, name: string, cost: Ability['cost'], aim: Ability['aim'], range: number, text: string, o: Partial<Ability> = {}): Ability => ({ id, name, cost, aim, range, text, ...o });
@@ -53,7 +55,7 @@ const KITS = {
 };
 const unit = (id: string, name: string, side: Unit['side'], x: number, z: number, o: Partial<Unit>): Unit => ({
   id, name, side, x, z, heading: side === 'hero' ? 0 : 180, r: 0.4, hp: 1, max: 1, ac: 13, hit: 5, move: 9, kit: [], react: true, cd: {}, st: {}, opp: false,
-  dice: [1, 8, 3], reach: MELEE, lift: 0, off: { x: 0, z: 0 }, walking: false, shake: 0, ...o, ...(o.hp && { max: o.hp }),
+  dice: [1, 8, 3], reach: MELEE, lift: 0, off: { x: 0, z: 0 }, walking: false, shake: 0, push: 0, ...o, ...(o.hp && { max: o.hp }),
 });
 const ALL = (): Unit[] => [
   unit('tikk', 'Tikk', 'hero', -5, 1.6, { hp: 44, ac: 14, kit: KITS.tikk, opp: true }),
@@ -68,7 +70,9 @@ const ALL = (): Unit[] => [
 export const g = {
   units: [] as Unit[], turn: -1, moveLeft: 0, action: true, bonus: true, snacks: 4, rounds: 2,
   traps: [] as V[], busy: true, over: '', log: [] as string[], game: 0,
+  force: '' as '' | 'natural 20' | 'close miss', // the result of each attack roll, to look at it
 };
+export interface Roll { n: number; hit: boolean; crit: boolean; close: boolean; text: string } // close = one point is missing
 export const active = () => g.units[g.turn];
 export const alive = (s: Unit['side']) => g.units.filter((u) => u.side === s && u.hp > 0);
 export const say = (t: string) => { g.log.push(t); if (g.log.length > 9) g.log.shift(); };
@@ -76,7 +80,7 @@ export const say = (t: string) => { g.log.push(t); if (g.log.length > 9) g.log.s
 /** What the picture does. main.ts fills this in. */
 export const fx = {
   frame: null! as () => Promise<number>, // seconds
-  attack: null! as (u: Unit, t: Unit, hit: () => void | Promise<void>, missed: boolean) => Promise<void>,
+  attack: null! as (u: Unit, t: Unit, hit: () => void | Promise<void>, roll: Roll, o: { stays: boolean; thrown: boolean }) => Promise<void>,
   pop: null! as (u: V, text: string, color?: string) => void,
   press: null! as (t: Unit, label: string) => Promise<boolean>,
   turn: null! as () => void,
@@ -171,10 +175,11 @@ export function chance(a: Unit, ability: Ability, t: Unit) {
   const [p, adv] = [Math.min(0.95, Math.max(0.05, (21 + a.hit - t.ac) / 20)), edgeOf(a, t, ability.range)];
   return { p: adv > 0 ? 1 - (1 - p) ** 2 : adv < 0 ? p * p : p, adv };
 }
-function d20(a: Unit, t: Unit, range: number) {
-  const [x, y, adv] = [d(20), d(20), edgeOf(a, t, range)];
-  const r = adv > 0 ? Math.max(x, y) : adv < 0 ? Math.min(x, y) : x;
-  return { hit: r === 20 || (r > 1 && r + a.hit >= t.ac), crit: r === 20 };
+function d20(a: Unit, t: Unit, range: number): Roll {
+  const [x, y, adv] = [d(20), d(20), edgeOf(a, t, range)], short = t.ac - a.hit - 1;
+  const n = g.force ? (g.force === 'close miss' ? short : 20) : adv > 0 ? Math.max(x, y) : adv < 0 ? Math.min(x, y) : x;
+  const hit = n === 20 || (n > 1 && n > short);
+  return { n, hit, crit: n === 20, close: !hit && n === short, text: `${n} + ${a.hit} = ${n + a.hit}, armor ${t.ac}${adv > 0 ? ' · Advantage' : adv < 0 ? ' · Disadvantage' : ''}` };
 }
 function hurt(t: Unit, n: number, why: string) {
   t.hp = Math.max(0, t.hp - n); t.shake = 0.25;
@@ -183,7 +188,7 @@ function hurt(t: Unit, n: number, why: string) {
   if (!t.hp) say(t.side === 'hero' ? `${t.name} is Downed` : `${t.name} is beaten`);
 }
 const heal = (t: Unit, n: number) => { t.hp = Math.min(t.max, t.hp + n); fx.pop(t, `+${n}`, '#80ff90'); say(`${t.name}: +${n}`); };
-async function strike(a: Unit, t: Unit, dice: [number, number, number], range: number, why: string, then?: () => Promise<void> | void) {
+export async function strike(a: Unit, t: Unit, dice: [number, number, number], range: number, why: string, then?: () => Promise<void> | void, pushes = false) {
   if (t.st.guard && t.st.guard.hp > 0) { const b = t.st.guard; t.st.guard = undefined; fx.pop(b, 'Step In!', '#ffd070'); t = b; }
   face(a, t);
   const r = d20(a, t, range);
@@ -193,7 +198,7 @@ async function strike(a: Unit, t: Unit, dice: [number, number, number], range: n
     if (t.id === 'borr' && a.st.taunt) n = Math.ceil(n / 2);
     hurt(t, n, why);
     if (t.hp) await then?.();
-  }, !r.hit);
+  }, r, { stays: pushes, thrown: why === 'Bola' });
   a.st.blind = false;
 }
 export const face = (a: Unit, t: V) => { if (gap(a, t) > 0.01) a.heading = (Math.atan2(t.z - a.z, t.x - a.x) * 180) / Math.PI; };
@@ -222,6 +227,26 @@ export async function walkPath(u: Unit, path: V[], speed = 5): Promise<boolean> 
       }
     return true;
   } finally { u.walking = false; }
+}
+/** Meters of the run in the attack animation */
+const RUN: Record<string, number> = { borr: 3.3, tikk: 3.3, capskull: 4.5, 'nest-nicker': 3, honeyback: 2 };
+/** Walks to the place of a blow. The last straight part is the run of the attack animation: `off` says where the picture still is. */
+export async function approach(u: Unit, path: V[], t: Unit, speed?: number): Promise<boolean> {
+  const [a, b] = path.slice(-2), d = b ? gap(a, b) : 0, run = Math.min(RUN[u.id] ?? 0, d);
+  if (run < 1.2) return walkPath(u, path, speed);
+  const s = { x: b.x + ((a.x - b.x) * run) / d, z: b.z + ((a.z - b.z) * run) / d };
+  const toward = ((b.x - a.x) * (t.x - b.x) + (b.z - a.z) * (t.z - b.z)) / d / gap(b, t);
+  const trap = u.side === 'dino' && g.traps.some((p) => [0, 0.2, 0.4, 0.6, 0.8, 1].some((k) => gap(p, { x: s.x + (b.x - s.x) * k, z: s.z + (b.z - s.z) * k }) < 0.5 + u.r));
+  if (toward < 0.7 || trap || guardsOn(u, [s, b]).length) return walkPath(u, path, speed);
+  if (!(await walkPath(u, [...path.slice(0, -1), s], speed))) return false;
+  Object.assign(u, { x: b.x, z: b.z, off: { x: s.x - b.x, z: s.z - b.z } });
+  return true;
+}
+/** How far can `u` go in this direction? */
+export function room(u: Unit, dir: V, max: number) {
+  let m = 0;
+  while (m < max && !blocked(u.x + dir.x * (m + 0.2), u.z + dir.z * (m + 0.2), u)) m += 0.2;
+  return m;
 }
 async function sprung(u: Unit) {
   const i = u.side === 'dino' ? g.traps.findIndex((t) => gap(t, u) < 0.5 + u.r * 0.6) : -1;
@@ -291,7 +316,8 @@ export async function use(u: Unit, a: Ability, t?: Unit, p?: V) {
     if (a.push) await slide(t!, away(), a.push);
     if (a.id === 'bola') { t!.st.root = true; fx.pop(t!, 'held', '#ffb040'); }
     if (a.id === 'haunt') t!.st.haunt = true;
-  });
+  }, !!a.push);
+  if (a.cost === 'action' && a.id !== 'dash') g.moveLeft = 0; // the user decided: first walk, then act
   await wait(0.25);
   g.busy = false;
   isOver();
@@ -358,7 +384,8 @@ async function dinoTurn(u: Unit) {
       const s = gap(path[i - 1], path[i]), k = Math.min(1, rest / s);
       cut.push({ x: path[i - 1].x + (path[i].x - path[i - 1].x) * k, z: path[i - 1].z + (path[i].z - path[i - 1].z) * k }); rest -= s;
     }
-    if (!(await walkPath(u, cut, 6))) return;
+    const there = gap(cut[cut.length - 1], spot) < 0.01;
+    if (!(await (there ? approach(u, cut, t, 6) : walkPath(u, cut, 6)))) return;
   }
   if (u.hp && edge(u, t) <= u.reach + 0.05) await strike(u, t, u.dice, u.reach, u.name);
   await wait(0.3);

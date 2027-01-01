@@ -1,10 +1,11 @@
 // PROTOTYPE - throwaway (JK-35). Scene, sprites, a canvas on the ground for all marks, and the camera.
 import { normalMap, texture, uniform } from 'three/tsl';
 import * as THREE from 'three/webgpu';
-import { draw, frameOf, LOOK, SPRITE_PIXELS, SPRITE_RES, UNITS, type Drawn } from '../../src/draw/index.ts';
+import { LOOK, SPRITE_PIXELS, type Drawn } from '../../src/draw/index.ts';
 import { createPlace } from '../../src/view/places/index.ts';
 import { pixelTexture, TO_CAMERA, TO_SUN } from '../../src/view/stage/index.ts';
 import type { V } from './input.ts';
+import type { Done } from './worker.ts';
 
 export const W = 26, D = 17; // meters of the place
 export const ROCKS = [{ x: -3.2, z: -1.2, r: 0.9 }, { x: 2.6, z: 2.6, r: 1.1 }, { x: 4.4, z: -3.8, r: 0.8 }, { x: -6.5, z: 4.2, r: 0.7 }];
@@ -34,7 +35,11 @@ for (const { x, z, r } of ROCKS) {
 // ---------- Camera ----------
 const camera = new THREE.PerspectiveCamera(FOV, 1, 0.5, 300);
 camera.rotation.copy(TO_CAMERA);
-export const cam = { x: 0, z: 0, want: { x: 0, z: 0 } as V, zoom: 0, dist: 0 }; // zoom: -1 overview, 0 Encounter, 1 close
+export const cam = {
+  x: 0, z: 0, want: { x: 0, z: 0 } as V, zoom: 0, dist: 0, // zoom: -1 overview, 0 Encounter, 1 close
+  shake: 0, turn: 0, // meters, degrees
+  scene: undefined as undefined | { x: number; z: number; up: number; zoom: number; turn: number }, // the camera of a natural 20 and of a close miss
+};
 const size = () => {
   renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
   renderer.setSize(innerWidth, innerHeight);
@@ -47,15 +52,21 @@ const distance = () => {
   const px = Math.max(1, Math.round(h / 11.25)) + cam.zoom; // whole screen pixels for one sprite pixel
   return h / (px >= 1 ? px : 0.7) / 2 / Math.tan(THREE.MathUtils.degToRad(FOV) / 2);
 };
+const TILT = THREE.MathUtils.degToRad(LOOK);
 export function moveCamera(dt: number) {
-  const k = 1 - Math.exp(-dt * 7);
-  cam.x += (cam.want.x - cam.x) * k;
-  cam.z += (cam.want.z - cam.z) * k;
-  const d = distance();
-  cam.dist = cam.dist ? cam.dist + (d - cam.dist) * k : d;
-  if (Math.abs(d - cam.dist) < 0.05) cam.dist = d;
-  const p = THREE.MathUtils.degToRad(LOOK);
-  camera.position.set(cam.x, 1 + Math.sin(p) * cam.dist, cam.z + Math.cos(p) * cam.dist);
+  const k = 1 - Math.exp(-dt * 7), c = cam.scene, d = distance() / (c?.zoom ?? 1);
+  if (c) Object.assign(cam, { x: c.x, z: c.z, turn: c.turn, dist: d });
+  else {
+    cam.x += (cam.want.x - cam.x) * k;
+    cam.z += (cam.want.z - cam.z) * k;
+    cam.turn *= 1 - k;
+    if (Math.abs(cam.turn) < 0.5) cam.turn = 0;
+    cam.dist = cam.dist ? cam.dist + (d - cam.dist) * k : d;
+    if (Math.abs(d - cam.dist) < 0.05) cam.dist = d;
+  }
+  const turn = THREE.MathUtils.degToRad(cam.turn), out = Math.cos(TILT) * cam.dist;
+  camera.rotation.set(-TILT, turn, 0, 'YXZ');
+  camera.position.set(cam.x + Math.sin(turn) * out, 1 + (c?.up ?? 0) + Math.sin(TILT) * cam.dist + cam.shake, cam.z + Math.cos(turn) * out);
   camera.updateMatrixWorld();
 }
 const ray = new THREE.Raycaster(), floor = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
@@ -105,43 +116,56 @@ export const ground = {
 
 // ---------- Sprites ----------
 interface Pic { color: THREE.DataTexture; normal: THREE.DataTexture; x: number; y: number; w: number; h: number }
-const pics = new Map<string, Pic>();
-const flip = (d: Uint8ClampedArray, w: number, h: number) => {
-  const out = new Uint8Array(d.length);
-  for (let y = 0; y < h; y++) out.set(d.subarray(y * w * 4, (y + 1) * w * 4), (h - 1 - y) * w * 4);
-  return out;
-};
-function picture(key: string, make: () => Drawn): Pic {
-  let p = pics.get(key);
-  if (!p) {
-    const d = make(), f = frameOf(d.items);
-    const { w, h, color, normal } = draw(d.items, d.ramps, SPRITE_RES, f);
-    pics.set(key, (p = { color: pixelTexture(flip(color, w, h), w, h, true), normal: pixelTexture(flip(normal, w, h), w, h, false), x: -f.x0 / UNITS, y: -f.y0 / UNITS, w: f.w / UNITS, h: f.h / UNITS }));
-  }
-  return p;
+const pics = new Map<string, Pic | null>(); // null = a worker draws it now
+let open = 0;
+const workers = Array.from({ length: Math.min(4, Math.max(1, (navigator.hardwareConcurrency || 4) - 1)) }, () => {
+  const w = new Worker(new URL('./worker.ts', import.meta.url), { type: 'module' });
+  w.onmessage = ({ data: { key, color, normal, pw, ph, ...place } }: MessageEvent<Done>) => { open--; pics.set(key, { color: pixelTexture(color, pw, ph, true), normal: pixelTexture(normal, pw, ph, false), ...place }); };
+  w.onerror = (e) => { throw new Error('worker: ' + e.message); };
+  return w;
+});
+let next = 0;
+export function picture(key: string, make: () => Drawn): Pic | null {
+  const p = pics.get(key);
+  if (p !== undefined) return p;
+  pics.set(key, null);
+  open++;
+  const { items, ramps } = make();
+  workers[next++ % workers.length].postMessage({ key, items, ramps });
+  return null;
 }
+/** How many pictures are not ready? */
+export const drawing = () => open;
 const quad = new THREE.PlaneGeometry(1, 1).translate(0.5, 0.5, 0);
-export function createSprite(key: string, make: () => Drawn) {
-  const first = picture(key, make);
-  const [color, normal] = [texture(first.color), texture(first.normal)];
+const empty = pixelTexture(new Uint8Array(4), 1, 1, true);
+export function createSprite(shadow = true) {
+  const [color, normal] = [texture(empty), texture(empty)];
   const flat = { colorNode: color, alphaTest: 0.5, side: THREE.DoubleSide, shadowSide: THREE.DoubleSide };
   const body = new THREE.Mesh(quad, Object.assign(new THREE.MeshLambertNodeMaterial(), flat, { normalNode: normalMap(normal, uniform(new THREE.Vector2(0.45, 0.45))) }));
   const shade = new THREE.Mesh(quad, Object.assign(new THREE.MeshLambertNodeMaterial(), flat, { colorWrite: false, depthWrite: false }));
   shade.castShadow = true;
-  const group = new THREE.Group();
-  for (const [m, turn] of [[body, TO_CAMERA], [shade, TO_SUN]] as const) {
-    const g = new THREE.Group();
-    g.rotation.copy(turn); g.add(m); group.add(g);
-  }
-  scene.add(group);
+  const [front, sunny] = [body, shade].map((m) => { const g = new THREE.Group(); g.add(m); g.visible = false; scene.add(g); return g; });
+  sunny.rotation.copy(TO_SUN);
+  let low = 0;
   return {
-    show(key: string, make: () => Drawn, x: number, y: number, z: number, lie = false) {
+    /** push = meters to the camera: it covers what is there, but does not move on the screen. Without a finished picture, the old one stays. */
+    show(key: string, make: () => Drawn, at: V, { y = 0, push = 0, lie = false } = {}) {
       const p = picture(key, make);
-      [color.value, normal.value] = [p.color, p.normal];
-      for (const m of [body, shade]) { m.position.set(p.x, p.y, 0); m.scale.set(p.w, p.h, 1); m.parent!.rotation.z = lie ? 1.4 : 0; }
-      group.position.set(x, 0.05 + y, z);
+      if (p) {
+        [color.value, normal.value] = [p.color, p.normal];
+        for (const m of [body, shade]) { m.position.set(p.x, p.y, 0); m.scale.set(p.w, p.h, 1); }
+        front.visible = true; sunny.visible = shadow;
+      }
+      low = p ? Math.max(0, -p.y) : low;
+      const k = (push * Math.cos(TILT) + low / Math.tan(TILT)) / cam.dist; // what is drawn below the feet must not go into the ground
+      front.position.set(at.x, 0.05 + y, at.z).lerp(camera.position, k);
+      front.scale.setScalar(1 - k);
+      front.rotation.set(-TILT, THREE.MathUtils.degToRad(cam.turn), lie ? 1.4 : 0, 'YXZ');
+      sunny.position.set(at.x, 0.05, at.z); // the shadow stays on the ground
+      sunny.rotation.z = lie ? 1.4 : 0;
     },
-    remove: () => scene.remove(group),
+    hide: () => { front.visible = sunny.visible = false; },
+    remove: () => { scene.remove(front, sunny); },
   };
 }
 

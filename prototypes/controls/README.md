@@ -2,7 +2,7 @@
 
 Throwaway code. Do not build on it. It answers one question: how does the player control an Encounter with a keyboard, a gamepad and a mouse?
 
-Run `npm run dev` in the repo root. Open `/prototypes/controls/?variant=A`. Add `&hero=tikk`, `borr`, `orm` or `ulf` to select the first Hero.
+Run `npm run dev` in the repo root. Open `/prototypes/controls/`. It starts with variant B, which the user chose. Add `&hero=tikk`, `borr`, `orm` or `ulf` to select the first Hero. Add `&roll=natural 20` or `&roll=close miss`, or press N, to set the result of each attack roll.
 
 | Variant | Walk | Ability | Aim on the ground | End turn |
 |-|-|-|-|-|
@@ -11,3 +11,11 @@ Run `npm run dev` in the repo root. Open `/prototypes/controls/?variant=A`. Add 
 | C: Hold and aim | Direct, spends the movement at once | One button for each ability | Hold the button, the stick position is the place | Hold |
 
 The values of the Heroes come from JK-13. The Dinos have invented values and a simple turn.
+
+What the user decided after the first test:
+
+- Variant B, made for the mouse first.
+- A walk spends movement at once.
+- The Action ends the walk. A Hero cannot walk, act and walk away. Dash gives movement, and Hop Back is still possible.
+
+`scene.ts` plays an attack with the rules of JK-25 and JK-30. `worker.ts` draws the pictures.

@@ -1,6 +1,6 @@
 // PROTOTYPE - throwaway (JK-35). Three control schemes for a Hero turn, on one page: ?variant=A, B or C.
 import {
-  active, alive, behind, chance, check, COLS, costTo, edge, endTurn, face, field, free, g, gap, guards, guardsOn, long, pathTo, reactTo, ready, ROWS, spotFor, targets, use, walkPath,
+  active, alive, approach, behind, chance, check, COLS, costTo, edge, endTurn, face, field, free, g, gap, guards, guardsOn, long, pathTo, reactTo, ready, ROWS, spotFor, targets, use, walkPath,
   type Ability, type Field, type Unit,
 } from './game.ts';
 import { inp, type V } from './input.ts';
@@ -15,7 +15,7 @@ export interface Variant {
   hints(): [pad: number | string, key: string, label: string][];
 }
 /** What the HUD shows. The variants fill this in on each frame. */
-export const ui = { sel: undefined as Ability | undefined, cost: 0, label: undefined as { at: V; text: string; bad?: boolean } | undefined, note: '', wheel: -2, hold: 0, clicked: -1, msg: '', msgT: 0 };
+export const ui = { sel: undefined as Ability | undefined, cost: 0, label: undefined as { at: V; text: string; bad?: boolean } | undefined, note: '', wheel: -2, hold: 0, clicked: -1, end: false, msg: '', msgT: 0 };
 const tell = (t: string) => { ui.msg = t; ui.msgT = 1.6; };
 const [SEL, BAD, OK] = ['#ffd070', '#ff5a48', '#8dffa8'];
 const digit = () => { for (let i = 0; i < 9; i++) if (inp.hit('Digit' + (i + 1))) return i; const c = ui.clicked; ui.clicked = -1; return c; };
@@ -153,7 +153,7 @@ function walkAndBar(): Variant {
       } else if (inp.hit('Escape', 'pad1', 'mouse2')) {
         if (spot) spot = undefined;
         else if (ui.cost) { Object.assign(u, f.start); tell('Back to the start of the walk'); }
-      } else if (inp.hit('Enter', 'pad3')) {
+      } else if (ui.end || inp.hit('Enter', 'pad3')) {
         if (g.action && !asked) { asked = true; return tell('The Action is not used. Press again to end the turn.'); }
         void go(u).then(() => { if (u.hp && !g.over) void endTurn(); });
       }
@@ -167,17 +167,20 @@ function cursor(): Variant {
   const reset = (u: Unit) => { a = ready(u, u.kit[0]) ? undefined : u.kit[0]; dino = undefined; };
   async function go(u: Unit, path: V[] | null, b?: Ability, t?: Unit, p?: V) {
     await busy(async () => {
-      if (path && path.length > 1) { g.moveLeft = Math.max(0, g.moveLeft - long(path)); if (!(await walkPath(u, path))) return; }
+      if (path && path.length > 1) { g.moveLeft = Math.max(0, g.moveLeft - long(path));
+        const blow = b?.aim === 'dino' && b.dice && !b.presses && b.range <= 2;
+        if (!(await (blow ? approach(u, path, t!) : walkPath(u, path)))) return;
+      }
       if (b && u.hp) await use(u, b, t, p);
     });
-    f = field(u, g.moveLeft); reset(u);
+    f = field(u, g.moveLeft); reset(u); pan = { x: 0, z: 0 };
   }
   return {
     name: 'Cursor', layout: 'wheel',
-    about: 'You move one cursor for everything. Press <b>OK</b> on the ground to walk, and on a Dino to walk there and attack. The mouse can do everything.',
+    about: '<b>Left click</b>: walk, attack, place. <b>Right click</b>: back. Keys <b>1–9</b> or the bar: ability. Move the mouse to the screen edge, or press WASD, to move the camera. <b>Space</b>: camera back to the Hero. First walk, then act: the Action ends the walk.',
     begin(u) { f = field(u, g.moveLeft); c = { x: u.x, z: u.z }; pan = { x: 0, z: 0 }; open = false; reset(u); },
     hints: () => open ? [['L-stick', '', 'choose'], [2, '', 'release: take it'], [1, '', 'close']]
-      : [['L-stick', 'mouse / WASD', 'cursor'], [0, 'Click / Space', a && (a.aim === 'ground' || dino) ? 'place' : 'walk / use'], [2, '1–9', inp.device === 'pad' ? 'hold: abilities' : 'ability'], ['LB RB', 'Tab', 'next target'], [1, 'Right click / Esc', 'back'], [3, 'Enter', 'end turn']],
+      : [['L-stick', 'mouse', 'cursor'], ['R-stick', 'WASD', 'camera'], [0, 'Click', a && (a.aim === 'ground' || dino) ? 'place' : 'walk / use'], [2, '1–9', inp.device === 'pad' ? 'hold: abilities' : 'ability'], ['LB RB', 'Tab', 'next target'], [1, 'Right click', 'back'], [3, 'Enter', 'end turn']],
     update(u, dt) {
       u.walking = false;
       const d = digit();
@@ -192,13 +195,15 @@ function cursor(): Variant {
         showArea(f);
         return;
       }
+      const keys = inp.device === 'keys', m = keys ? inp.arrows : inp.move, look = keys ? inp.move : inp.look; // with a keyboard, WASD moves the camera and the arrows move the cursor
+      if (inp.mouseMode && inp.hit('Space')) pan = { x: 0, z: 0 };
       let t = under(c, inp.mouseMode);
-      const l = Math.hypot(inp.move.x, inp.move.z);
+      const l = Math.hypot(m.x, m.z);
       if (inp.mouseMode) {
         c = inside(pick(inp.mouse)); t = under(c, true);
         const { x, y } = inp.mouse, e = 30;
         pan = { x: pan.x + (+(x > innerWidth - e) - +(x < e)) * 10 * dt, z: pan.z + (+(y > innerHeight - e) - +(y < e)) * 10 * dt };
-      } else if (l) { const s = (inp.device === 'pad' ? 3 + 11 * l * l : 9) * (t ? 0.5 : 1) * dt; c = inside({ x: c.x + inp.move.x * s, z: c.z + inp.move.z * s }); }
+      } else if (l) { const s = (inp.device === 'pad' ? 3 + 11 * l * l : 9) * (t ? 0.5 : 1) * dt; c = inside({ x: c.x + m.x * s, z: c.z + m.z * s }); }
       else if (t && !(a && (a.aim === 'ground' || dino))) c = { x: c.x + (t.x - c.x) * Math.min(1, dt * 12), z: c.z + (t.z - c.z) * Math.min(1, dt * 12) }; // the cursor snaps
       if (a && dino) t = undefined;
       const s = +inp.hit('Tab', 'pad5') - +inp.hit('pad4');
@@ -206,13 +211,13 @@ function cursor(): Variant {
         const list = targets(u, a && a.aim !== 'self' && a.aim !== 'ground' ? a : u.kit[0]).sort(byScreen);
         if (list.length) { t = list[(list.indexOf(t!) + s + list.length) % list.length]; c = { x: t.x, z: t.z }; inp.mouseMode = false; }
       }
-      pan = { x: pan.x + inp.look.x * 12 * dt, z: pan.z + inp.look.z * 12 * dt };
+      pan = { x: pan.x + look.x * 12 * dt, z: pan.z + look.z * 12 * dt };
       cam.want = inp.mouseMode ? { x: u.x + pan.x, z: u.z + pan.z } : { x: u.x + (c.x - u.x) * 0.6 + pan.x, z: u.z + (c.z - u.z) * 0.6 + pan.z };
       showArea(f);
       ui.sel = a;
-      const ok = inp.hit('Space', 'pad0', 'mouse0');
+      const ok = inp.hit('pad0', 'mouse0') || (!inp.mouseMode && inp.hit('Space'));
       if (inp.hit('Escape', 'pad1', 'mouse2')) { reset(u); return; }
-      if (inp.hit('Enter', 'pad3')) { void endTurn(); return; }
+      if (ui.end || inp.hit('Enter', 'pad3')) { void endTurn(); return; }
       if (a && (a.aim === 'ground' || dino)) { // place
         showAim(u, a, dino, c);
         if (ok) { const no = check(u, a, dino, c); if (no) tell(no); else void go(u, null, a, dino, { ...c }); }
@@ -234,8 +239,8 @@ function cursor(): Variant {
       const path = pathTo(f, c, u);
       if (path) { ui.cost = long(path); ground.line(path, '#ffffff', 0.12, [0.25, 0.15]); warn(guardsOn(u, path)); }
       ground.ring(c, 0.4, path ? '#ffffff' : BAD, 0.1); ground.cross(c, path ? '#ffffff' : BAD, 0.2);
-      if (gap(c, u) > 0.5) ui.label = { at: c, text: path ? `${long(path).toFixed(1)} m` : 'Too far', bad: !path };
-      if (ok) { if (path) void go(u, path); else tell('Too far to walk'); }
+      if (gap(c, u) > 0.5) ui.label = { at: c, text: path ? `${long(path).toFixed(1)} m` : g.action ? 'Too far' : 'No walk after the Action', bad: !path };
+      if (ok) { if (path) void go(u, path); else tell(g.action ? 'Too far to walk' : 'The Action ended the walk'); }
     },
   };
 }
@@ -313,7 +318,7 @@ function holdAndAim(): Variant {
       }
       const n = alive('dino').sort((x, y) => edge(u, x) - edge(u, y))[0];
       cam.want = n ? (({ x, z }) => ({ x: u.x + (x - u.x) * 0.35, z: u.z + (z - u.z) * 0.35 }))(limit(u, n, 9)) : { x: u.x, z: u.z };
-      ui.hold = inp.down('Enter', 'pad5') ? ui.hold + dt / 0.6 : 0;
+      ui.hold = ui.end ? 1 : inp.down('Enter', 'pad5') ? ui.hold + dt / 0.6 : 0;
       if (ui.hold >= 1) { ui.hold = 0; void endTurn(); }
     },
   };

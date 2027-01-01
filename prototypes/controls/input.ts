@@ -3,11 +3,13 @@ const DEAD = 0.2;
 export type V = { x: number; z: number };
 export const inp = {
   device: 'keys' as 'keys' | 'pad',
-  mouseMode: false, // the mouse moved last
+  mouseMode: true, // the mouse moved last
   ps: false,
+  wasdCamera: false, // variant B: WASD does not end the use of the mouse
   move: { x: 0, z: 0 } as V, // left stick or WASD
   look: { x: 0, z: 0 } as V, // right stick
-  mouse: { x: 0, y: 0 },
+  arrows: { x: 0, z: 0 } as V,
+  mouse: { x: innerWidth / 2, y: innerHeight / 2 },
   wheel: 0,
   presses: 0,
   hit: (...c: string[]) => c.some((k) => pressed.has(k)),
@@ -26,7 +28,7 @@ addEventListener('keydown', (e) => {
   if (e.repeat) return;
   keys.add(e.code); queue.add(e.code);
   inp.device = 'keys';
-  if (/^(Key[WASDIJKL]|Arrow)/.test(e.code)) inp.mouseMode = false;
+  if (/^(Key[IJKL]|Arrow)/.test(e.code) || (/^Key[WASD]/.test(e.code) && !inp.wasdCamera)) inp.mouseMode = false;
 });
 addEventListener('keyup', (e) => keys.delete(e.code));
 addEventListener('blur', () => keys.clear());
@@ -36,7 +38,7 @@ addEventListener('mousemove', (e) => {
   inp.device = 'keys'; inp.mouseMode = true;
 });
 addEventListener('mousedown', (e) => {
-  if ((e.target as HTMLElement).closest('#switch, .ab')) return;
+  if ((e.target as HTMLElement).closest('#switch, .ab, #end, .box')) return;
   inp.mouse = { x: e.clientX, y: e.clientY };
   inp.device = 'keys'; inp.mouseMode = true;
   keys.add('mouse' + e.button); queue.add('mouse' + e.button);
@@ -73,7 +75,7 @@ function poll() {
   released = new Set([...held].filter((c) => !now.has(c)));
   inp.presses += [...pressed].filter((c) => !/Key[WASD]$/.test(c)).length;
   held = now;
-  Object.assign(inp, { move, look, wheel });
+  Object.assign(inp, { move, look, wheel, arrows: { x: k('ArrowRight') - k('ArrowLeft'), z: k('ArrowDown') - k('ArrowUp') } });
   wheel = 0;
   queue.clear();
 }

@@ -1,31 +1,23 @@
 // PROTOTYPE - throwaway (JK-35). Question: how does the player control an Encounter with a keyboard, a gamepad and a mouse?
 // Three variants on one page: ?variant=A | B | C. `&hero=tikk|borr|orm|ulf` picks the first Hero.
-import { look as capskull } from '../../src/content/dinos/capskull/look.ts';
-import { look as honeyback } from '../../src/content/dinos/honeyback/look.ts';
-import { look as nestNicker } from '../../src/content/dinos/nest-nicker/look.ts';
-import {
-  DINO_ANIMS, dinoAttackClip, dinoPicture, dinoPoseAt, HERO_ANIMS, HERO_ATTACKS, heroAttackClip, heroPicture, heroPoseAt, HEROES, placeDino, placeHero, UNITS, WEAPONS,
-  type DinoLook, type Drawn, type HeroAttack, type Weapon,
-} from '../../src/draw/index.ts';
+import { DINO_ANIMS, dinoPoseAt, HERO_ANIMS, heroPoseAt, HEROES, placeDino, placeHero, type Drawn } from '../../src/draw/index.ts';
 import type { HeroId } from '../../src/game/index.ts';
-import { active, fx, g, gap, ready, startGame, type Unit } from './game.ts';
-import { glyph, inp, type V } from './input.ts';
+import { active, fx, g, ready, startGame, strike, type Unit } from './game.ts';
+import { glyph, inp } from './input.ts';
+import { attack, DINOS, snap, WEAPON } from './scene.ts';
 import { cam, createSprite, ground, moveCamera, onScreen, render, startStage } from './stage.ts';
 import { FACE, KEYS, padSlots, ui, VARIANTS } from './variants.ts';
 
 const url = new URL(location.href);
-let key = (url.searchParams.get('variant') ?? 'A').toUpperCase();
-if (!VARIANTS[key]) key = 'A';
-const DINOS: Record<string, DinoLook> = { capskull, honeyback, 'nest-nicker': nestNicker };
-const WEAPON: Record<HeroId, Weapon> = { borr: WEAPONS.club, ulf: WEAPONS.bow, tikk: WEAPONS.hammer, orm: WEAPONS.staff };
-const ATTACK: Record<HeroId, HeroAttack> = { borr: HERO_ATTACKS.club, ulf: HERO_ATTACKS.bow, tikk: HERO_ATTACKS.club, orm: HERO_ATTACKS.staff };
+let key = (url.searchParams.get('variant') ?? 'B').toUpperCase(); // the user chose B
+if (!VARIANTS[key]) key = 'B';
+const FORCE = ['', 'natural 20', 'close miss'] as const;
+g.force = FORCE.find((f) => f && f === url.searchParams.get('roll')) ?? '';
 
 // ---------- Sprites ----------
-const yawOf = (u: Unit) => ((Math.round(u.heading / 45) + 16) % 8) * 45;
-const clips = new Map<string, () => Drawn>();
 function pictureOf(u: Unit, time: number): [string, () => Drawn] {
-  const yaw = yawOf(u);
-  if (u.clip) return [`${u.clip.key},${yaw},${u.clip.i}`, clips.get(u.clip.key + ',' + u.clip.i)!];
+  const yaw = snap((u.act?.yaw ?? u.heading) + cam.turn), { act } = u;
+  if (act) return [act.key(yaw), () => act.make(yaw)];
   const name = u.walking ? 'walk' : 'idle', fps = u.walking ? 12 : 4;
   if (u.side === 'hero') {
     const id = u.id as HeroId, anim = HERO_ANIMS[name], n = Math.round(anim.dur * fps), i = u.hp ? Math.floor(time * fps) % n : 0;
@@ -38,45 +30,19 @@ const sprites = new Map<string, ReturnType<typeof createSprite>>();
 function showUnits(time: number, dt: number) {
   for (const u of g.units) {
     let s = sprites.get(u.id);
-    const gone = u.side === 'dino' && !u.hp && !u.clip && u.shake <= 0;
+    const gone = u.side === 'dino' && !u.hp && !u.act && u.shake <= 0;
     if (gone) { s?.remove(); sprites.delete(u.id); continue; }
-    const [k, make] = pictureOf(u, time);
-    if (!s) sprites.set(u.id, (s = createSprite(k, make)));
+    if (!s) sprites.set(u.id, (s = createSprite()));
     u.shake = Math.max(0, u.shake - dt);
-    s.show(k, make, u.x + u.off.x + (u.shake > 0 ? Math.sin(time * 90) * 0.12 : 0), u.lift, u.z + u.off.z, !u.hp);
+    const at = { x: u.x + u.off.x + (u.shake > 0 ? (Math.floor(time * 24) % 2 ? 0.04 : -0.04) : 0), z: u.z + u.off.z };
+    s.show(...pictureOf(u, time), at, { y: u.lift, push: u.push, lie: !u.hp && !u.act });
   }
 }
 
 // ---------- What the rules ask the picture to do ----------
 let waiting: ((dt: number) => void)[] = [];
 fx.frame = () => new Promise((r) => waiting.push(r));
-const shots: { a: V; b: V; t: number }[] = [];
-fx.attack = async (u, t, hit, missed) => {
-  const hero = u.side === 'hero', id = u.id as HeroId;
-  const who = { hero: HEROES[id], weapon: WEAPON[id] };
-  const [attack] = hero ? [] : Object.values(DINOS[u.id].attacks);
-  const c = hero ? heroAttackClip(ATTACK[id], who, missed ? 'miss' : 'hit') : dinoAttackClip(DINOS[u.id], attack, missed ? 'miss' : 'hit');
-  const most = Math.max(1, ...c.drawings.map((d) => d.move)), l = gap(u, t) || 1;
-  const reach = l > 3.2 ? 0 : Math.max(0, l - u.r - t.r) + 0.2; // the drawings run further than these distances
-  const name = `${u.id},attack,${missed}`;
-  c.drawings.forEach((d, i) => clips.set(`${name},${i}`, () => hero ? heroPicture(who, d as never, i, yawOf(u)) : dinoPicture(DINOS[u.id], d as never, i, yawOf(u))));
-  let [time, done] = [0, false];
-  let reaction: void | Promise<void> = undefined;
-  while (time < c.dur) {
-    let i = c.drawings.findIndex((d) => d.at > time) - 1;
-    if (i < -1) i = c.drawings.length - 1;
-    i = Math.max(0, i);
-    u.clip = { key: name, i };
-    const k = (c.drawings[i].move / most) * reach;
-    u.off = { x: ((t.x - u.x) / l) * k, z: ((t.z - u.z) / l) * k };
-    u.lift = c.drawings[i].rise / UNITS;
-    if (!done && time >= c.hit) { done = true; if (l > 3.2) shots.push({ a: { x: u.x, z: u.z }, b: { x: t.x, z: t.z }, t: 0.15 }); reaction = hit(); }
-    time += await fx.frame();
-  }
-  if (!done) reaction = hit();
-  u.clip = undefined; u.off = { x: 0, z: 0 }; u.lift = 0;
-  await reaction;
-};
+fx.attack = attack;
 const box = document.querySelector<HTMLElement>('#ui')!;
 const el = (id: string, cls = 'box') => { const e = document.createElement('div'); e.id = id; e.className = cls; box.append(e); return e; };
 fx.pop = (at, text, color = '#fff') => {
@@ -127,33 +93,37 @@ function count() {
 }
 
 // ---------- HUD ----------
-const E = { order: el('order', ''), help: el('help'), log: el('log'), turn: el('turn'), bar: el('bar', ''), pads: el('pads', ''), wheel: el('wheel', ''), hints: el('hints'), msg: el('msg', ''), sw: el('switch', '') };
+const E = { order: el('order', ''), help: el('help'), log: el('log'), turn: el('turn'), bar: el('bar', ''), end: el('end', ''), pads: el('pads', ''), wheel: el('wheel', ''), hints: el('hints'), msg: el('msg', ''), sw: el('switch', '') };
 const html = new Map<HTMLElement, string>();
 const set = (e: HTMLElement, s: string) => { if (html.get(e) !== s) { html.set(e, s); e.innerHTML = s; } };
 const abButton = (u: Unit, i: number, badge: string, style = '') => {
   const a = u.kit[i], no = ready(u, a);
-  return `<div class="ab ${a.cost} ${no ? 'off' : ''} ${ui.sel === a ? 'sel' : ''}" data-i="${i}" title="${a.text}" style="${style}">${badge} ${a.name}<br><small>${no || (a.cost === 'bonus' ? 'Bonus Action' : a.range > 2 ? a.range + ' m' : 'Action')}</small></div>`;
+  return `<div class="ab ${a.cost} ${no ? 'off' : ''} ${ui.sel === a ? 'sel' : ''}" data-i="${i}" style="${style}">${badge} ${a.name}<br><small>${no || (a.cost === 'bonus' ? 'Bonus Action' : a.range > 2 ? a.range + ' m' : 'Action')}</small></div>`;
 };
-const TASKS = ['Tikk: put a Spike Trap in front of Capskull.', 'Tikk: Bait, so that a Dino walks into the trap.', 'Borr: walk behind a Dino and attack, or Shove it into a rock.', 'Ulf: Hop Back, and shoot a Dino far away.', 'Use a Daring Move.', 'Try each variant with the gamepad AND the keyboard.'];
+const TASKS = ['Click a Dino: the Hero runs there and attacks.', 'Tikk: put a Spike Trap in front of Capskull, and Bait it into the trap.', 'Borr: attack from behind, or Shove a Dino into a rock.', 'Ulf: shoot a Dino far away, then Hop Back.', 'Use a Daring Move.', 'Press N to see a natural 20 and a close miss.'];
 const plates = new Map<string, HTMLElement>();
 const aimText = el('aim', 'pop');
 function showHud(dt: number) {
   const u = active(), v = VARIANTS[key], mine = !!u && u.side === 'hero' && !g.busy && !g.over;
   set(E.order, g.units.map((x) => `<span class="${x.side} ${x === u ? 'now' : ''} ${x.hp ? '' : 'out'}">${x.name}</span>`).join(''));
   const s = Object.entries(stats).sort().map(([k, x]) => `${k}: ${x.turns} turns, ${(x.time / x.turns).toFixed(1)} s and ${(x.presses / x.turns).toFixed(1)} presses each`).join('<br>');
-  set(E.help, `<b>${key}: ${v.name}</b><br>${v.about}<ul>${TASKS.map((t) => `<li>${t}</li>`).join('')}</ul>${glyph(11, 'Z / wheel')} zoom &nbsp; ${glyph(9, 'R')} restart &nbsp; <kbd>H</kbd> hide${s ? `<br><br>${s}` : ''}`);
+  set(E.help, `<b>${key}: ${v.name}</b><br>${v.about}<ul>${TASKS.map((t) => `<li>${t}</li>`).join('')}</ul>${glyph(11, 'Z / wheel')} zoom &nbsp; <kbd>N</kbd> ${g.force ? `each roll: <b>${g.force}</b>` : 'force a roll'} &nbsp; ${glyph(9, 'R')} restart &nbsp; <kbd>H</kbd> hide${s ? `<br><br>${s}` : ''}`);
   set(E.log, g.log.join('<br>'));
-  E.log.hidden = !g.log.length;
+  E.log.hidden = !g.log.length || !!cam.scene;
+  E.help.style.visibility = cam.scene ? 'hidden' : '';
   for (const k of ['turn', 'hints'] as const) E[k].hidden = !mine;
   E.bar.style.display = mine && (v.layout === 'bar' || (v.layout === 'wheel' && inp.device === 'keys')) ? 'flex' : 'none';
   E.pads.hidden = !(mine && v.layout === 'pads');
+  E.end.hidden = !mine;
+  if (mine) { const spent = !g.action && u.kit.every((a) => ready(u, a) || a.cost === 'action'); set(E.end, `End turn <kbd>Enter</kbd>`); E.end.classList.toggle('now', spent || (!g.action && !g.moveLeft && !g.bonus)); }
   E.wheel.hidden = !(mine && ui.wheel > -2);
   if (ui.wheel > -2) E.turn.hidden = true;
   if (inp.hit('KeyH')) E.help.hidden = !E.help.hidden;
   E.turn.classList.toggle('low', v.layout === 'pads');
   if (mine) {
+    const shown = u.kit[hover] ?? ui.sel;
     const left = Math.max(0, g.moveLeft - (ui.cost || 0)), n = Math.round(left * 2), m = Math.round(Math.max(g.moveLeft, u.move) * 2);
-    set(E.turn, `<b>${u.name}</b> &nbsp; <span style="color:#9ad0ff">${'▮'.repeat(n)}<span style="opacity:.3">${'▮'.repeat(Math.max(0, m - n))}</span> ${left.toFixed(1)} m</span> &nbsp; <span style="opacity:${g.action ? 1 : 0.25}">● Action</span> &nbsp; <span style="color:#7ad0d8;opacity:${g.bonus ? 1 : 0.25}">▲ Bonus</span>${ui.note ? `<br><span style="color:#ff7a60">${ui.note}</span>` : ''}${ui.hold ? `<br>End turn ${'▰'.repeat(Math.ceil(ui.hold * 10))}` : ''}${v.layout === 'wheel' && inp.device === 'pad' ? `<br>${ui.sel?.name ?? 'Walk only'}` : ''}`);
+    set(E.turn, `<b>${u.name}</b> &nbsp; <span style="color:#9ad0ff">${'▮'.repeat(n)}<span style="opacity:.3">${'▮'.repeat(Math.max(0, m - n))}</span> ${left.toFixed(1)} m</span> &nbsp; <span style="opacity:${g.action ? 1 : 0.25}">● Action</span> &nbsp; <span style="color:#7ad0d8;opacity:${g.bonus ? 1 : 0.25}">▲ Bonus</span>${v.layout === 'wheel' && shown ? `<br><b>${shown.name}</b>: ${shown.text}` : ''}${!g.action && !g.moveLeft ? '<br>The Action ended the walk' : ''}${ui.note ? `<br><span style="color:#ff7a60">${ui.note}</span>` : ''}${ui.hold ? `<br>End turn ${'▰'.repeat(Math.ceil(ui.hold * 10))}` : ''}`);
     set(E.bar, u.kit.map((_, i) => abButton(u, i, inp.device === 'keys' ? `<kbd>${i + 1}</kbd>` : '')).join(''));
     if (!E.pads.hidden) {
       const at = [[0, 50], [56, 0], [112, 50], [56, 100]], more = inp.down('pad4', 'ShiftLeft', 'ShiftRight');
@@ -175,7 +145,7 @@ function showHud(dt: number) {
     let e = plates.get(x.id);
     if (!e) { e = document.createElement('div'); plates.set(x.id, e); box.prepend(e); }
     e.className = `unit ${x.side}`;
-    e.hidden = x.side === 'dino' && !x.hp;
+    e.hidden = !!cam.scene || (x.side === 'dino' && !x.hp);
     const st = [x.st.root && 'held', x.st.stun && 'stunned', x.st.taunt && 'taunted', x.st.bait && 'baited', x.st.smoke && 'smoke', x.st.guard && 'protected', x.st.haunt && 'haunted', !x.hp && 'Downed'].filter(Boolean).join(', ');
     set(e, `${x.name}<i><b style="width:${(x.hp / x.max) * 100}%"></b></i>${st}`);
     const [a, b] = onScreen(x.x + x.off.x, 0, x.z + x.off.z);
@@ -189,6 +159,8 @@ function showHud(dt: number) {
     aimText.style.transform = `translate(${a}px,${b - 26}px) translateX(-50%)`;
   }
 }
+let hover = -1;
+box.addEventListener('mouseover', (e) => { hover = +((e.target as HTMLElement).closest<HTMLElement>('.ab')?.dataset.i ?? -1); });
 function change(by: number) {
   const all = Object.keys(VARIANTS);
   since = 0; // a turn with two variants does not count
@@ -198,12 +170,14 @@ function change(by: number) {
   begun = false;
 }
 box.addEventListener('click', (e) => {
-  const b = (e.target as HTMLElement).closest<HTMLElement>('[data-go], [data-i]');
+  const b = (e.target as HTMLElement).closest<HTMLElement>('[data-go], [data-i], #end');
+  if (b?.id === 'end') ui.end = true;
   if (b?.dataset.go) change(+b.dataset.go);
   else if (b?.dataset.i && key !== 'C') ui.clicked = +b.dataset.i;
 });
 
 // ---------- Loop ----------
+const strike1 = (u: Unit, t: Unit) => strike(u, t, [1, 6, 2], u.id === 'ulf' || u.id === 'orm' ? 18 : 1.2, 'test');
 async function main() {
   await startStage();
   startGame(url.searchParams.get('hero') ?? 'tikk');
@@ -212,8 +186,10 @@ async function main() {
   const loop = (now: number) => {
     const dt = Math.min(0.05, (now - last) / 1000);
     last = now;
+    inp.wasdCamera = key === 'B';
     inp.poll();
     if (inp.hit('KeyV', 'pad8')) change(1);
+    if (inp.hit('KeyN')) g.force = FORCE[(FORCE.indexOf(g.force) + 1) % 3];
     if (inp.hit('KeyR', 'pad9')) return location.reload();
     if (inp.hit('KeyZ', 'pad11')) cam.zoom = cam.zoom === 1 ? -1 : cam.zoom + 1;
     if (inp.wheel) cam.zoom = Math.min(1, Math.max(-1, cam.zoom - Math.sign(inp.wheel)));
@@ -223,16 +199,16 @@ async function main() {
     queueMicrotask(() => queueMicrotask(() => {
       ground.clear();
       for (const t of g.traps) { ground.ring(t, 0.5, '#ffb040', 0.1, [0.12, 0.1], '#00000060'); for (let i = 0; i < 6; i++) ground.line([{ x: t.x + Math.cos(i) * 0.1, z: t.z + Math.sin(i) * 0.1 }, { x: t.x + Math.cos(i * 1.05) * 0.4, z: t.z + Math.sin(i * 1.05) * 0.4 }], '#e0e0e0', 0.06); }
-      for (const s of shots) { ground.line([s.a, s.b], '#ffffff', 0.08); s.t -= dt; }
-      while (shots[0]?.t < 0) shots.shift();
       const u = active();
       Object.assign(ui, { sel: undefined, cost: 0, label: undefined, note: '' });
-      if (u) ground.ring(u, u.r + 0.12, u.side === 'hero' ? '#ffffff' : '#ff8070', 0.1);
+      if (u && !u.act && !u.off.x && !u.off.z) ground.ring(u, u.r + 0.12, u.side === 'hero' ? '#ffffff' : '#ff8070', 0.1);
       if (u && u.side === 'hero' && !g.busy && !g.over) {
         if (!begun) { begun = true; ui.wheel = -2; VARIANTS[key].begin(u); since = performance.now(); presses = inp.presses; }
         else VARIANTS[key].update(u, dt);
       }
-      if (u?.side === 'dino') cam.want = { x: u.x, z: u.z };
+      ui.end = false;
+      document.body.style.cursor = !u || g.busy || u.side === 'dino' ? 'default' : ui.label?.bad ? 'not-allowed' : ui.label ? 'pointer' : 'default';
+      if (u?.side === 'dino' && !u.act) cam.want = { x: u.x, z: u.z };
       moveCamera(dt);
       showUnits(now / 1000, dt);
       showHud(dt);
@@ -241,6 +217,6 @@ async function main() {
     }));
   };
   requestAnimationFrame(loop);
-  Object.assign(globalThis, { proto: { g, ui, cam, inp, active, screen: onScreen } });
+  Object.assign(globalThis, { proto: { g, ui, cam, inp, active, screen: onScreen, test: strike1 } });
 }
 main().catch((e) => { document.body.append(Object.assign(document.createElement('pre'), { textContent: String(e.stack ?? e), style: 'position:fixed;top:0;background:#400' })); throw e; });
