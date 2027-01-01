@@ -47,10 +47,25 @@ interface Flight {
   out: number; // seconds to the normal camera at the end
   ash: 'late' | 'led'; // Granny Ash comes in at the end, or the camera follows her from the start
 }
-/** E = the flight of C, and inside the whip pans of D */
+/** In front of a Hero, low, at the height of his chest. One sprite pixel is a whole number of screen pixels here too. */
+const low = (x: number, z: number, turn: number): Step => {
+  const h = screen / SPRITE_PIXELS;
+  return [x, 1.35, z, 12, turn, far(h / Math.max(1, Math.round(h / 3.9)), 36), 36];
+};
+/** E = the flight of C. Inside there is no cut: the camera stays low in front of each Hero, and climbs when Granny Ash comes in. */
 export const CAMS = (): Record<CamId, Flight> => {
   const all = shots();
-  return { ...all, E: { ...all.D, name: 'Behind Granny Ash, then whip pans', flight: all.C.flight, ash: 'led' } };
+  return { ...all, E: {
+    name: 'Behind Granny Ash, then low in front of each Hero', flight: all.C.flight, out: 1.2, ash: 'led',
+    shots: [
+      { travel: 1, from: low(-1.3, -1.6, 2), to: low(-1.4, -1.6, 0) },
+      { travel: 0.5, from: low(-4.2, -1.7, 14), to: low(-4.2, -1.7, 10) },
+      { travel: 0.6, from: low(4.2, 0.9, -48), to: low(4.2, 0.9, -44) },
+      { travel: 0.5, from: low(3.4, -2.4, -30), to: low(3.4, -2.4, -26) },
+      { travel: 0.6, from: low(-1.4, -1.6, 4), to: low(-1.4, -1.6, 0) },
+      { travel: 2, from: game(-0.1, -0.1) },
+    ],
+  } };
 };
 const shots = (): Record<Exclude<CamId, 'E'>, Flight> => ({
   A: {
@@ -203,11 +218,15 @@ export function camAt(keys: Key[], t: number): Cam {
     const [m, n] = [slope(p, q, ch), slope(q, r, ch)];
     return m * n <= 0 ? 0 : (2 * m * n) / (m + n);
   };
-  return Object.fromEntries(CHANNELS.map((ch) => {
+  const at = Object.fromEntries(CHANNELS.map((ch) => {
     const [m, n] = [tangent(i, ch) * h, tangent(i + 1, ch) * h];
     const [u2, u3] = [u * u, u * u * u];
     return [ch, (2 * u3 - 3 * u2 + 1) * a[ch] + (u3 - 2 * u2 + u) * m + (3 * u2 - 2 * u3) * b[ch] + (u3 - u2) * n];
   })) as unknown as Cam;
+  // When the lens changes, the size of the picture changes evenly, not the distance
+  const wide = (c: Cam) => c.dist * Math.tan((c.fov * Math.PI) / 360);
+  if (a.fov !== b.fov) at.dist = (wide(a) + (wide(b) - wide(a)) * u * u * (3 - 2 * u)) / Math.tan((at.fov * Math.PI) / 360);
+  return at;
 }
 
 // ---------- The clock ----------
@@ -244,7 +263,8 @@ export class Clock {
     if (!this.ready) this.full = true;
     else this.shut();
   }
-  skip() { Object.assign(this, { head: this.rail.end, talking: false, done: true, card: null, frozen: null }); }
+  /** To the question of Granny Ash, which starts the game. She already stands in the room. */
+  skip() { Object.assign(this, { beat: 5, head: this.rail.ash.at(-1)!.t, rate: 1, talking: true, sec: 0, full: false, card: null, frozen: null }); }
   tick(dt: number) {
     if (this.card && (this.card.sec += dt) > 2.6) this.card = null;
     if (this.done) return;

@@ -233,9 +233,10 @@ export function look(c: Cam, time: number, dt: number) {
 
   // The roof and the front wall go away when they are between the camera and the room.
   const over = (c.pitch > 40 || at.y > 3.6) && c.z < ROOM.d / 2 + 0.5; // from above the door the camera looks into the room
-  const room = over || at.z < ROOM.d / 2 + 1.2; // or the camera is in the door
+  const room = over || at.z < ROOM.d / 2 + 1.2 || (shown.front < 0.5 && c.z < ROOM.d / 2); // or the camera is in the door, or was inside and still looks in
   const go = (k: 'roof' | 'front', want: number) => (shown[k] += Math.max(-dt * 2.2, Math.min(dt * 2.2, want - shown[k])));
-  go('roof', over || (room && at.y > 3.3) ? 0 : 1);
+  // Inside, the roof goes and stays away, so the camera can climb later
+  go('roof', over || (room && (at.y > 3.3 || at.z < ROOM.d / 2 + 0.4 || shown.roof < 0.5)) ? 0 : 1);
   go('front', room ? 0 : 1);
   fadeable.forEach(([g, ms], i) => {
     const o = i ? shown.front : shown.roof;

@@ -41,7 +41,10 @@ function restart() {
   Object.assign(borr, SPOT.borr, { walking: false });
   [bars, fade, skipping] = [state.bars === 'on' ? 1 : 0, 1, false]; // the picture comes out of the dark
 }
-function skip() { if (!clock.done && !skipping) skipping = true; }
+function skip() {
+  if (clock.beat === 5) clock.next(); // her question is the end of the skip
+  else if (!clock.done) skipping = true;
+}
 
 // ---------- The bar of the prototype ----------
 function showBar() {
@@ -96,9 +99,10 @@ const facing = (heading: number, yaw: number) => ((Math.round((heading + yaw) / 
 function seenBy(who: Who, p: { heading: number; walking?: boolean }, yaw: number, i: number): Seen {
   const beat = clock.talking && BEATS[clock.beat].who === who ? BEATS[clock.beat] : null;
   const listening = !beat && clock.talking && clock.beat === 5 && who !== 'ash';
+  const front = state.cam === 'E' && who !== 'ash' && (beat || clock.frozen?.who === who); // a Hero who talks turns to the camera
   const expr: Expr = beat ? beat.expr : listening ? 'surprised' : 'calm';
   const said = Math.floor((Math.floor(clock.sec * 6) / 6) * 28);
-  return { who, yaw: facing(p.heading, yaw), walking: !!p.walking, working: !clock.done && clock.beat < 5, time: time + i * 0.37, expr, mouth: beat && !clock.full ? mouthFor(beat.text, said) : undefined, blink: blinks(time, i) };
+  return { who, yaw: front ? 90 : facing(p.heading, yaw), walking: !!p.walking, working: !clock.done && clock.beat < 5, time: time + i * 0.37, expr, mouth: beat && !clock.full ? mouthFor(beat.text, said) : undefined, blink: blinks(time, i) };
 }
 
 // ---------- Loop ----------
