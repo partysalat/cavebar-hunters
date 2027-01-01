@@ -2,6 +2,8 @@
 
 Read this file before you write or change a Quest, a dialogue or other game text. [ADR 0004](../adr/0004-quests-are-data-dialogue-is-ink.md) gives the reasons. Read `docs/world.md` for the facts about the world.
 
+Use the skill `/write-dialogue` to write or change dialogue. It has the steps from the draft to the approved German text.
+
 This file describes the decided format. The code for it does not exist yet.
 
 ## Files
@@ -66,7 +68,7 @@ export const rules: QuestRules = {
 
 ```ink
 === offer ===
-PEBBLE: soup_was_good #shy
+PEBBLE: soup_was_good #worried
 * [how_many_bowls] BORR: how_many_bowls
   PEBBLE: it_was_eleven
 * [nobody_leaves_hungry] BORR: nobody_leaves_hungry
@@ -74,13 +76,13 @@ PEBBLE: soup_was_good #shy
 -> END
 ```
 
-| Part | Plays |
-|-|-|
-| `offer` | The Guest gives the Quest. |
-| `waiting` | The Quest is active, and the Party does not have what the Guest wants. |
-| `served` | The Guest gets the Dish. |
-| `later` | The Quest is done. |
-| `after_feast` | The Quest is done, and the feast is over. |
+| Part | Plays | Bubbles on each path |
+|-|-|-|
+| `offer` | The Guest gives the Quest. | 6–10 |
+| `waiting` | The Quest is active, and the Party does not have what the Guest wants. | 1–2 |
+| `served` | The Guest gets the Dish. | 4–6 |
+| `later` | The Quest is done. | 1–2 |
+| `after_feast` | The Quest is done, and the feast is over. | 1–2 |
 
 - Write one bubble on each line: the speaker, a key, and an expression if necessary.
 - Write only keys, never a sentence. Do not build a sentence from parts.
