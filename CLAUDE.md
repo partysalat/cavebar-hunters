@@ -6,6 +6,14 @@
 - `npm run types`, `npm run imports`, `npm run test`, `npm run e2e`: run one check.
 - `npx vitest run src/game`: run the tests of one folder.
 
+## Browsers without WebGL
+
+Some phone browsers have no WebGPU and no WebGL2. There, `renderer.init()` of three.js fails with `getSupportedExtensions` of `null`.
+
+- Keep each prototype live on such a phone, with touch: the user walks and judges there too. Use `prototypes/cavebar-room/soft.ts` from the branch `prototype/cavebar-room`. It draws a three.js scene on a 2D canvas.
+- The game shows a message there.
+- To test the fallback, start Chromium with `--disable-3d-apis`.
+
 ## Agent skills
 
 ### Issue tracker

@@ -27,6 +27,9 @@ There is no war. The Tribes trade, but they avoid each other in all other matter
 - **The founding.** The four friends met at the rock each year after that. One year they did not go home, and they opened the Cavebar.
 - **The versions.** Each Hero tells the story of the storm differently. In the version of Ulf, the storm grows each evening.
 - **The start of the game.** The Cavebar has been open for less than one year. It is small and has few Guests.
+- **The room.** The Cavebar is a cave under the storm rock. Two big tusks stand at the door, and the sun comes in through the door and a smoke hole.
+- **The workplaces.** Ulf serves at the counter. Borr cooks at a hearth of his own, behind the counter. Orm has his still next to the pantry. Tikk has his worktable at the right wall. The Guests sit at the old fire ring and at the counter.
+- **The pantry.** It is a small side cave. It is empty at the start, and it shows the Ingredients that the Party brings home.
 - **The meaning.** It is the only place where people of all four Tribes sit at one fire. The house rule is: feuds stay outside.
 - **The payment.** There is no money. Guests pay with a tool, a favor or a good story.
 - **The first bar.** The Heroes are sure that they invented the bar, and they tell everyone. Do not mention other bars.
