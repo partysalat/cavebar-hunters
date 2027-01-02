@@ -172,6 +172,18 @@ export function earthTexture(w: number, h: number, ramp: string[], seed: number,
   }
   return finish(w, h, colors, H, 2.2, false);
 }
+/** One heavy slab of grey rock for the counter: spots, a few long cracks, and a light worn place along the middle */
+export function slabTexture(w: number, h: number): EnvTexture {
+  const colors: string[] = [], H = new Float32Array(w * h), ramp = ['#4c4a4c', '#625f60', '#787473', '#8e8a86', '#a39f99', '#b8b4ac'];
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    const big = fbm(x / 24, y / 20, 31, 1e6, 3), fine = fbm(x / 4, y / 4, 8, 1e6, 2);
+    const edge = voronoiEdge(x / 95 + (big - 0.5) * 0.35, y / 62 + (fine - 0.5) * 0.12, 17, 1e6), crack = edge < 0.014 && fine > 0.36;
+    const worn = 0.1 * Math.sin((y / h) * Math.PI);
+    colors.push(quantize(crack ? 0.02 : 0.12 + big * 0.5 + fine * 0.24 + worn, ramp, x, y, 0.5));
+    H[y * w + x] = crack ? 0 : 0.6 + big * 0.5 + fine * 0.35;
+  }
+  return finish(w, h, colors, H, 2.6, false);
+}
 /** A smooth stone, worn by many hands. No cracks, only long layers. */
 export function slateTexture(size: number, ramp: string[], seed: number): EnvTexture {
   const colors: string[] = [], H = new Float32Array(size * size);

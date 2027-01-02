@@ -3,7 +3,7 @@ import { bloom } from 'three/addons/tsl/display/BloomNode.js';
 import { dof } from 'three/addons/tsl/display/DepthOfFieldNode.js';
 import { cameraProjectionMatrix, mix, modelViewMatrix, normalMap, pass, positionLocal, saturation, screenUV, smoothstep, texture, uniform, vec3, vec4 } from 'three/tsl';
 import * as THREE from 'three/webgpu';
-import { draw, frameOf, LOOK, SPRITE_PIXELS, SPRITE_RES, UNITS, type Drawn } from '../../src/draw/index.ts';
+import { HERO_FRAME, LOOK, SPRITE_PIXELS, UNITS, type Picture } from '../../src/draw/index.ts';
 import { pixelTexture } from '../../src/view/stage/index.ts';
 import { createSoft, type SoftSprite } from './soft.ts';
 
@@ -78,15 +78,28 @@ const flip = (d: Uint8ClampedArray, w: number, h: number) => {
   for (let y = 0; y < h; y++) out.set(d.subarray(y * w * 4, (y + 1) * w * 4), (h - 1 - y) * w * 4);
   return out;
 };
-export const budget = { left: 1e9 }; // pictures that this frame can still draw, so the game does not stop for them
-export function picture(key: string, make: () => Drawn): Pic | undefined {
-  let p = pics.get(key);
-  if (!p && budget.left > 0) {
-    budget.left--;
-    const d = make(), f = frameOf(d.items);
-    const { w, h, color, normal } = draw(d.items, d.ramps, SPRITE_RES, f);
-    pics.set(key, (p = { color: pixelTexture(flip(color, w, h), w, h, true), normal: pixelTexture(flip(normal, w, h), w, h, false), x: -f.x0 / UNITS, y: -f.y0 / UNITS, w: f.w / UNITS, h: f.h / UNITS }));
-  }
+/** The part of a picture that is not empty */
+const used = ({ w, h, color }: Picture) => {
+  let [x0, y0, x1, y1] = [w, h, 0, 0];
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) if (color[(y * w + x) * 4 + 3]) { x0 = Math.min(x0, x); x1 = Math.max(x1, x + 1); y0 = Math.min(y0, y); y1 = Math.max(y1, y + 1); }
+  return [x0, y0, x1, y1];
+};
+export const budget = { now: true }; // true = the page waits for each picture, at the start and for screenshots
+const workers = Array.from({ length: Math.min(4, Math.max(1, (navigator.hardwareConcurrency || 2) - 1)) }, () => new Worker(new URL('./worker.ts', import.meta.url), { type: 'module' }));
+const ordered = new Set<string>();
+for (const w of workers) w.onmessage = (e: MessageEvent<{ key: string; p: Picture }>) => void keep(e.data.key, e.data.p);
+export function picture(key: string, make: () => Picture, args: unknown[]): Pic | undefined {
+  const p = pics.get(key);
+  if (p) return p;
+  if (budget.now) return keep(key, make());
+  if (!ordered.has(key)) { ordered.add(key); workers[ordered.size % workers.length].postMessage(args); } // until it comes, the old picture stays
+  return undefined;
+}
+function keep(key: string, all: Picture): Pic {
+  const [x0, y0, x1, y1] = used(all), w = x1 - x0, h = y1 - y0, m = SPRITE_PIXELS;
+  const cut = (d: Uint8ClampedArray) => { const out = new Uint8ClampedArray(w * h * 4); for (let y = 0; y < h; y++) out.set(d.subarray(((y + y0) * all.w + x0) * 4, ((y + y0) * all.w + x1) * 4), y * w * 4); return flip(out, w, h); };
+  const p: Pic = { color: pixelTexture(cut(all.color), w, h, true), normal: pixelTexture(cut(all.normal), w, h, false), x: x0 / m - HERO_FRAME.x0 / UNITS, y: (all.h - y1) / m - HERO_FRAME.y0 / UNITS, w: w / m, h: h / m };
+  pics.set(key, p);
   return p;
 }
 const quad = new THREE.PlaneGeometry(1, 1).translate(0.5, 0.5, 0);
@@ -95,7 +108,7 @@ export function createSprite(faint = false) {
   const [color, normal] = [texture(empty), texture(empty)];
   const flat = { colorNode: color, alphaTest: 0.5, side: THREE.DoubleSide, shadowSide: THREE.DoubleSide };
   const m = Object.assign(new THREE.MeshLambertNodeMaterial(), flat, { normalNode: normalMap(normal, uniform(new THREE.Vector2(0.45, 0.45))) });
-  if (faint) Object.assign(m, { transparent: true, opacity: 0.5, alphaTest: 0.2, emissive: new THREE.Color('#123a26') });
+  if (faint) Object.assign(m, { transparent: true, alphaTest: 0.2, emissiveNode: color.rgb.mul(0.3) }); // a Spirit has its own light, so the evening does not hide him
   // The picture leans back to the camera, but its depth is the one of a person who stands upright. So a wall or a shelf close behind never cuts through it.
   const foot = uniform(new THREE.Vector3());
   const near = modelViewMatrix.mul(vec4(positionLocal, 1));
@@ -113,8 +126,8 @@ export function createSprite(faint = false) {
   softSprites.push(flatOne);
   return {
     group,
-    show(key: string, make: () => Drawn, x: number, z: number, y = 0) {
-      const p = picture(key, make);
+    show(key: string, make: () => Picture, args: unknown[], x: number, z: number, y = 0) {
+      const p = picture(key, make, args);
       if (p) {
         [color.value, normal.value] = [p.color, p.normal];
         flatOne.pic = p;

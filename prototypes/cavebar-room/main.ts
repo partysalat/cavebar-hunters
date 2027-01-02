@@ -3,8 +3,8 @@
 import * as THREE from 'three/webgpu';
 import { blinks, type Expr } from '../../src/draw/index.ts';
 import { buildRoom, MOODS, type Built } from './build.ts';
-import { drawing, NAME, type Does } from './cast.ts';
-import { live, QUEST_THING } from './props.ts';
+import { drawing, heightOf, isHero, MOTIONS, NAME, type Does } from './cast.ts';
+import { glow, live, QUEST_THING, shells, things, type Counter, type Thing } from './props.ts';
 import { DONE, GUEST_NAMES, guestSpot, HERO_NAMES, isHere, ROOMS, STEPS, VARIANTS, Walks, type GuestName, type HeroName, type Spot, type VariantId, type Who } from './rooms.ts';
 import { budget, camAt, camera, createSprite, gameCam, look, lowCam, onScreen, render, scene, setMood, startStage, tiltCam, type Cam } from './stage.ts';
 
@@ -13,8 +13,10 @@ type HeroCam = 'glide' | 'closer' | 'tilt';
 const S = {
   variant: (VARIANTS.find((v) => v === ask('variant', 'D')) ?? 'D') as VariantId,
   step: Math.min(4, Math.max(0, +ask('step', '0'))),
-  light: ask('light', 'day') as 'day' | 'evening',
+  light: ask('light', +ask('step', '0') >= 3 ? 'evening' : 'day') as 'day' | 'evening',
   cam: ask('cam', 'closer') as HeroCam,
+  counter: ask('counter', 'stone') as Counter, // only in room D
+  motion: ask('motion', 'own') as 'own' | (typeof MOTIONS)[number], // of all Guests
 };
 const done = new Set<number>(DONE[S.step]);
 const CAM_NAME: Record<HeroCam, string> = { glide: 'Glide, same height', closer: 'Glide and come closer', tilt: 'Come closer and go down' };
@@ -23,7 +25,7 @@ const $ = (id: string) => document.getElementById(id)!;
 const SPEED = 2.4; // as in src/game/world
 
 // ---------- People ----------
-interface Person { who: Who; x: number; z: number; heading: number; way: { x: number; z: number }[]; walking: boolean; then?: () => void; spot: Spot; sprite: ReturnType<typeof createSprite>; label: HTMLElement; here: boolean }
+interface Person { who: Who; x: number; z: number; heading: number; way: { x: number; z: number }[]; walking: boolean; then?: () => void; talks?: number; spot: Spot; sprite: ReturnType<typeof createSprite>; label: HTMLElement; here: boolean }
 const people = new Map<Who, Person>();
 let room = ROOMS[S.variant], walks = new Walks(room), built: Built;
 let hero: HeroName = 'borr', atPlace = false, low = false, names = false;
@@ -49,16 +51,41 @@ function send(p: Person, s: Spot, then?: () => void) {
 }
 const heroSpot = (h: HeroName) => (feastOn ? room.meal[h] : room.hero[h]);
 
+// ---------- Things from Quests ----------
+const fresh = new Map<Thing, number>(); // since when each thing is there
+const note = Object.assign(document.createElement('div'), { className: 'name', hidden: true });
+$('names').append(note);
+let noted: { thing: Thing; until: number } | undefined;
+function glows() {
+  const p = person(hero), all = things(room);
+  for (const t of Object.keys(glow) as Thing[]) {
+    const { at, use, wide } = all[t], since = fresh.get(t);
+    const near = Math.hypot(Math.max(0, Math.abs(at[0] - p.x) - wide), at[2] - p.z) < 2;
+    const want = since === undefined || flight >= 0 ? 0 : time - since < 8 ? 1 : !use ? 0 : near ? 0.9 : 0.35;
+    glow[t] += (want - glow[t]) * 0.06;
+  }
+}
+/** The Hero goes there, and then it works */
+function useThing(t: Thing) {
+  const { at: [x, , z], from = [x, z], use } = things(room)[t], p = person(hero), stand = { x: from[0], z: from[1] }, cell = walks.path(stand, stand)?.[0] ?? p;
+  atPlace = low = false;
+  send(p, { ...cell, heading: (Math.atan2(z - cell.z, x - cell.x) * 180) / Math.PI }, () => {
+    noted = { thing: t, until: time + 4 };
+    note.textContent = use!;
+    if (t === 'lamps') { shells.on = !shells.on; for (const f of live) f(time); setMood(MOODS[S.variant][S.light]); }
+  });
+}
 /** Builds the room again. `live` = people walk to their new places, and new Guests come in through the door. */
 function rebuild(alive: boolean) {
   const old = new Map([...people].map(([w, p]) => [w, { x: p.x, z: p.z, here: p.here }]));
   room = ROOMS[S.variant];
   if (built) scene.remove(built.group);
   walks = new Walks(room, done.has(2) ? [[room.bench.x, room.bench.z, room.bench.half, 0.25]] : []);
-  built = buildRoom(S.variant, S.step, done);
+  built = buildRoom(S.variant, S.step, done, S.counter);
   scene.add(built.group);
   setMood(MOODS[S.variant][S.light]);
   feastOn = S.step === 3;
+  for (const t of Object.keys(glow) as Thing[]) { const on = done.has(things(room)[t].n); if (!on) fresh.delete(t); else if (!fresh.has(t)) fresh.set(t, alive ? time : -99); }
   for (const h of HERO_NAMES) {
     const p = person(h);
     if (!alive) put(p, heroSpot(h)); else if (h !== hero || feastOn) send(p, heroSpot(h));
@@ -100,12 +127,17 @@ const TALKS: Partial<Record<GuestName, HeroName>> = { ash: 'tikk', pebble: 'borr
 function talk(g: Person) {
   const h = TALKS[g.who as GuestName] ?? hero, p = person(h);
   const d = [0, 45, -45, 90, -90, 135, -135, 180].map((a) => { const r = ((g.heading + a) * Math.PI) / 180; return { x: g.x + Math.cos(r) * 0.95, z: g.z + Math.sin(r) * 0.95 }; }).find((s) => walks.at(s.x, s.z)) ?? p;
-  send(p, { ...d, heading: (Math.atan2(g.z - d.z, g.x - d.x) * 180) / Math.PI }, () => { if (h !== hero) setTimeout(() => { if (h !== hero && !p.way.length) send(p, heroSpot(h)); }, 3500); });
+  send(p, { ...d, heading: (Math.atan2(g.z - d.z, g.x - d.x) * 180) / Math.PI }, () => { g.talks = time + 3.5; g.heading = (Math.atan2(p.z - g.z, p.x - g.x) * 180) / Math.PI; if (h !== hero) setTimeout(() => { if (h !== hero && !p.way.length) send(p, heroSpot(h)); }, 3500); });
 }
 const ray = new THREE.Raycaster();
 $('scene').addEventListener('pointerdown', (e) => {
   const near = [...people.values()].filter((p) => p.here).map((p) => { const [x, y] = onScreen(p.x, 0.6, p.z - 0.5); return { p, d: Math.hypot(x - e.clientX, y - e.clientY) }; }).sort((a, b) => a.d - b.d)[0];
-  if (near.d < innerHeight * 0.06) return (HERO_NAMES as Who[]).includes(near.p.who) ? choose(near.p.who as HeroName) : talk(near.p);
+  const thing = (Object.keys(glow) as Thing[]).filter((t) => fresh.has(t) && things(room)[t].use).map((t) => {
+    const { at: [x, y, z], wide } = things(room)[t], [sx, sy] = onScreen(x, y, z), w = onScreen(x + wide, y, z)[0] - sx;
+    return { t, d: Math.hypot(Math.max(0, Math.abs(sx - e.clientX) - w), sy - e.clientY) };
+  }).sort((a, b) => a.d - b.d)[0];
+  if (thing && thing.d < innerHeight * 0.06 && thing.d < near.d) return useThing(thing.t);
+  if (near.d < innerHeight * 0.06) return isHero(near.p.who) ? choose(near.p.who) : talk(near.p);
   ray.setFromCamera(new THREE.Vector2((e.clientX / innerWidth) * 2 - 1, 1 - (e.clientY / innerHeight) * 2), camera);
   const at = ray.ray.intersectPlane(new THREE.Plane(new THREE.Vector3(0, 1, 0), 0), new THREE.Vector3());
   if (!at) return;
@@ -136,12 +168,13 @@ addEventListener('blur', () => keys.clear());
 // ---------- The bar of the prototype ----------
 function set(change: Partial<typeof S>) {
   const variant = change.variant && change.variant !== S.variant, step = change.step !== undefined && change.step !== S.step, more = (change.step ?? 0) > S.step;
+  if (step && !change.light) S.light = change.step! >= 3 ? 'evening' : 'day'; // the feast is in the evening
   Object.assign(S, change);
-  for (const k of ['variant', 'step', 'light', 'cam'] as const) url.searchParams.set(k, String(S[k]));
+  for (const k of ['variant', 'step', 'light', 'cam', 'motion', 'counter'] as const) url.searchParams.set(k, String(S[k]));
   history.replaceState(null, '', url);
   if (step) { done.clear(); DONE[S.step].forEach((n) => done.add(n)); }
   if (variant) { flight = -1; low = false; atPlace = false; cam = undefined; }
-  if (variant || step || change.light) rebuild(!variant && (!step || more));
+  if (variant || step || change.light || change.counter) rebuild(!variant && (!step || more));
   showBar();
 }
 function showBar() {
@@ -151,6 +184,8 @@ function showBar() {
     + `<span>Quests ${[1, 2, 3, 4, 5].map((n) => b(done.has(n), `q${n}`, String(n), QUEST_THING[n])).join('')}</span>`
     + `<span>Hero ${HERO_NAMES.map((h, i) => b(hero === h, `h${i}`, `${i + 1} ${NAME[h]}`)).join('')}</span>`
     + `<span>Camera at his place <select>${Object.entries(CAM_NAME).map(([k, n]) => `<option value="${k}" ${S.cam === k ? 'selected' : ''}>${n}</option>`).join('')}</select></span>`
+    + (room.counter ? `<span>Counter ${b(S.counter === 'wood', 'cw', 'Wood')}${b(S.counter === 'stone', 'cs', 'Stone')}</span>` : '')
+    + `<span>Guests <select id="motion">${['own', ...MOTIONS].map((n) => `<option value="${n}" ${S.motion === n ? 'selected' : ''}>${n === 'own' ? 'as in the game' : `all ${n}`}</option>`).join('')}</select></span>`
     + `<span>${b(S.light === 'evening', 'l', 'Evening (L)')}${b(low, 'low', 'Low camera (V)')}${b(flight >= 0, 'fly', 'Fly in (F)')}${b(names, 'n', 'Names (N)')}</span>`;
   const press = (code: string) => dispatchEvent(new KeyboardEvent('keydown', { code }));
   for (const el of $('bar').querySelectorAll('button')) el.onclick = () => {
@@ -158,6 +193,7 @@ function showBar() {
     const a = el.dataset.a!;
     if (a === 'v-' || a === 'v+') press(a === 'v-' ? 'ArrowLeft' : 'ArrowRight');
     else if (a === 'l') press('KeyL'); else if (a === 'low') press('KeyV'); else if (a === 'fly') press('KeyF'); else if (a === 'n') press('KeyN');
+    else if (a === 'cw' || a === 'cs') set({ counter: a === 'cs' ? 'stone' : 'wood' });
     else if (a[0] === 's') set({ step: +a[1] });
     else if (a[0] === 'h') choose(HERO_NAMES[+a[1]]);
     else if (a[0] === 'q') { const n = +a[1]; if (!done.delete(n)) done.add(n); rebuild(true); }
@@ -165,6 +201,7 @@ function showBar() {
     showBar();
   };
   $('bar').querySelector('select')!.onchange = (e) => { const t = e.target as HTMLSelectElement; t.blur(); atPlace = true; set({ cam: t.value as HeroCam }); };
+  $('motion').onchange = (e) => { const t = e.target as HTMLSelectElement; t.blur(); set({ motion: t.value as typeof S.motion }); };
 }
 
 // ---------- Camera ----------
@@ -181,14 +218,14 @@ function flyCam(t: number): Cam {
   return Object.fromEntries(Object.keys(a[1]).map((n) => [n, a[1][n as keyof Cam] + (b[1][n as keyof Cam] - a[1][n as keyof Cam]) * u])) as unknown as Cam;
 }
 function wanted(): Cam {
-  const p = person(hero), [fx, back, front] = room.follow;
+  const p = person(hero), [fx, back, front, left = fx] = room.follow;
   const clamp = (v: number, a: number, b: number) => Math.min(b, Math.max(-a, v));
   const s = heroSpot(hero);
   if (low) return lowCam(room.hero[hero].x, room.hero[hero].z, room.hero[hero].low);
   if (atPlace && !feastOn) return S.cam === 'glide' ? gameCam(s.x, s.z - 0.4) : S.cam === 'closer' ? gameCam(s.x, s.z - 0.3, 1) : tiltCam(s.x, s.z, room.hero[hero].low);
   // Inside, the camera stays near the middle of the room. Outside, it follows the Hero.
   const out = room.door.side === 'front' ? Math.max(0, p.z - room.door.z) : 0, outX = room.door.side === 'right' ? Math.max(0, p.x - room.door.x + 2) : 0;
-  return gameCam(clamp(p.x, fx, fx) + outX, clamp(p.z, back, front) + out);
+  return gameCam(clamp(p.x, left, fx) + outX, clamp(p.z, back, front) + out);
 }
 
 // ---------- Loop ----------
@@ -213,7 +250,7 @@ function tick(dt: number) {
     Object.assign(me, { way: [], then: undefined, spot: { x: me.x, z: me.z, heading: 90 } });
     if (atPlace || low) { atPlace = low = false; showBar(); }
   }
-  for (const p of people.values()) walk(p, dt);
+  for (const p of people.values()) { walk(p, dt); if (p.talks && time > p.talks) { p.talks = 0; if (!p.way.length) p.heading = p.spot.heading; } }
   if (l) {
     me.walking = true;
     me.heading = (Math.atan2(dz, dx) * 180) / Math.PI;
@@ -225,11 +262,16 @@ function tick(dt: number) {
 }
 function doing(p: Person): Does {
   if (p.walking) return 'walk';
-  const h = (HERO_NAMES as Who[]).includes(p.who);
-  if (h) return !feastOn && (p.who === 'borr' || p.who === 'tikk') && Math.hypot(p.x - room.hero[p.who as HeroName].x, p.z - room.hero[p.who as HeroName].z) < 0.3 ? 'work' : 'idle';
+  if (isHero(p.who)) return !feastOn && (p.who === 'borr' || p.who === 'tikk') && Math.hypot(p.x - room.hero[p.who as HeroName].x, p.z - room.hero[p.who as HeroName].z) < 0.3 ? 'work' : 'idle';
   if (p.who === 'dash') return 'idle';
   if (S.step === 1 && (p.who === 'flint' || p.who === 'merle')) return 'argue';
-  return guestSpot(room, p.who as Exclude<GuestName, 'dash'>, S.step, done).sit ? (S.step >= 3 || p.who === 'pebble' ? 'eat' : 'sit') : 'idle';
+  if (S.motion !== 'own') return S.motion;
+  if (p.talks) return 'talk';
+  const turn = (Math.floor(time / 4) + GUEST_NAMES.indexOf(p.who as GuestName)) % 3, { sit } = guestSpot(room, p.who as Exclude<GuestName, 'dash'>, S.step, done); // they change what they do every 4 seconds
+  if (feastOn) return turn ? (sit ? 'eat' : 'drink') : 'cheer';
+  if (p.who === 'mulch') return sit && turn ? 'sit' : 'complain';
+  if (!sit) return p.who === 'nettle' ? 'judge' : 'idle';
+  return p.who === 'pip' && !turn ? 'thisBig' : p.who === 'pebble' || turn === 1 ? 'eat' : 'sit';
 }
 function show(dt: number) {
   const target = flight >= 0 ? flyCam(Math.min(FLY, flight)) : wanted();
@@ -238,23 +280,26 @@ function show(dt: number) {
   look(cam);
   const eye = camAt(cam), d = room.door; // the roof and the full front wall are there only while the camera is outside and low
   built.cover.visible = cam.pitch < 40 && (d.side === 'front' ? eye.z > d.z + 0.6 : eye.x > d.x + 0.6) && flight >= 0;
+  if (booted) glows(); else for (const t of fresh.keys()) glow[t] = things(room)[t].use ? 0.5 : 0;
   for (const f of live) f(time);
-  budget.left = booted ? 2 : 1e9;
+  note.hidden = !noted || time > noted.until;
+  if (!note.hidden) { const [x, y, z] = things(room)[noted!.thing].at, [sx, sy] = onScreen(x, y + 0.5, z); note.style.left = `${Math.min(innerWidth - 150, Math.max(150, sx))}px`; note.style.top = `${Math.max(40, sy)}px`; }
+  budget.now = !booted;
   let i = 0;
   for (const p of people.values()) {
     i++;
     const does = doing(p), face: Expr = does === 'argue' ? 'fierce' : does === 'eat' || feastOn ? 'happy' : 'calm';
     const yaw = ((Math.round((p.heading + cam.yaw) / 45) + 16) % 8) * 45;
-    const lowHero = (low || flight >= 0) && (HERO_NAMES as Who[]).includes(p.who) && !p.walking;
-    p.sprite.show(...drawing(p.who, does, lowHero ? 90 : yaw, time + i * 0.37, face, blinks(time, i)), p.x, p.z, p.who === 'mulch' ? 0.05 + Math.sin(time * 1.6) * 0.04 : does === 'sit' || does === 'eat' ? (room.counter && (p.who === 'stranger' || p.who === 'nettle') ? 0.34 : 0.06) : 0);
-    p.sprite.group.visible &&= p.here && !((low || flight >= 0) && !(HERO_NAMES as Who[]).includes(p.who)); // in the opening scene the Cavebar is still empty
+    const lowHero = (low || flight >= 0) && isHero(p.who) && !p.walking;
+    p.sprite.show(...drawing(p.who, does, lowHero ? 90 : yaw, time + i * 0.37, face, blinks(time, i)), p.x, p.z, p.who === 'mulch' ? 0.05 + Math.sin(time * 1.6) * 0.04 : does === 'sit' || does === 'eat' ? (room.counter && p.who === 'stranger' ? 0.34 : 0.06) : 0);
+    p.sprite.group.visible &&= p.here && !((low || flight >= 0) && S.step === 0 && !isHero(p.who)); // in the opening scene the Cavebar is still empty
     const on = names && p.here;
     p.label.hidden = !on;
-    if (on) { const [x, y] = onScreen(p.x, 1.25, p.z - 1.3); p.label.style.left = `${x}px`; p.label.style.top = `${y}px`; }
+    if (on) { const [x, y] = onScreen(p.x, 1.25 * heightOf(p.who), p.z - 1.3 * heightOf(p.who)); p.label.style.left = `${x}px`; p.label.style.top = `${y}px`; }
   }
   render();
   $('note').textContent = `PROTOTYPE - throwaway · ${backend} · ${Math.round(fps)} fps\n`
-    + (touch ? 'Tap the floor: walk · tap a Guest: the Hero who answers walks there' : `WASD or click: walk · click a Guest: the Hero who answers walks there\n1-4: Hero · V: low camera of the opening scene · F: fly in\nE: next step · L: light · N: names · \u2190 \u2192: room · H: hide this`)
+    + (touch ? 'Tap the floor: walk · tap a Guest: the Hero who answers walks there · tap a thing that glows: use it' : `WASD or click: walk · click a Guest: the Hero who answers walks there · click a thing that glows: use it\n1-4: Hero · V: low camera of the opening scene · F: fly in\nE: next step · L: light · N: names · \u2190 \u2192: room · H: hide this`)
     + [...(touch ? [] : done)].map((n) => `\nQuest ${n}, ${QUEST_THING[n]}`).join('');
 }
 let booted = false;
@@ -266,8 +311,8 @@ async function main() {
   const pause = () => new Promise((r) => setTimeout(r));
   cam = wanted();
   look(cam);
-  for (const p of people.values()) { for (let f = 0; f < 9; f++) { const d = doing(p), yaw = ((Math.round(p.heading / 45) + 16) % 8) * 45; (await import('./stage.ts')).picture(...drawing(p.who, d, yaw, f / 5, 'calm', false)); } $('load').textContent = `Drawing ${NAME[p.who]}...`; await pause(); }
-  Object.assign(globalThis, { proto: { S, set, choose, people, tick, show, check, go(t: number) { for (let i = 0; i < t * 30; i++) tick(1 / 30); show(9); }, view(v: { low?: boolean; place?: boolean; fly?: number; hero?: HeroName }) { if (v.hero) choose(v.hero); low = !!v.low; atPlace = !!v.place; flight = v.fly ?? -1; cam = undefined; booted = false; show(9); }, at(x: number, z: number) { put(person(hero), { x, z, heading: 90 }); atPlace = low = false; } } });
+  for (const p of people.values()) { for (let f = 0; f < 2; f++) { const d = doing(p), yaw = ((Math.round(p.heading / 45) + 16) % 8) * 45; (await import('./stage.ts')).picture(...drawing(p.who, d, yaw, f / 5, 'calm', false)); } $('load').textContent = `Drawing ${NAME[p.who]}...`; await pause(); }
+  Object.assign(globalThis, { proto: { where: (t: Thing) => onScreen(...things(room)[t].at), S, set, choose, people, tick, show, check, go(t: number) { for (let i = 0; i < t * 30; i++) tick(1 / 30); show(9); }, view(v: { low?: boolean; place?: boolean; fly?: number; hero?: HeroName }) { if (v.hero) choose(v.hero); low = !!v.low; atPlace = !!v.place; flight = v.fly ?? -1; cam = undefined; booted = false; show(9); }, at(x: number, z: number) { put(person(hero), { x, z, heading: 90 }); atPlace = low = false; } } });
   show(0);
   $('load').hidden = true;
   if (url.searchParams.has('still')) return; // for screenshots
@@ -293,6 +338,9 @@ function check() {
   };
   for (const h of HERO_NAMES) { reach(`${h} place`, room.hero[h], 0.25); reach(`${h} meal`, room.meal[h], 0.25); }
   for (const g of GUEST_NAMES) if (g !== 'dash') reach(`${g} seat`, room.seat[g], 0.45);
+  const wide = new Walks(room, done.has(2) ? [[room.bench.x, room.bench.z, room.bench.half, 0.25]] : [], 0.5); // Pebble is about 1.4 m wide
+  const e = wide.path(start, room.seat.pebble)?.at(-1);
+  if (!e || Math.hypot(e.x - room.seat.pebble.x, e.z - room.seat.pebble.z) > 0.9) bad.push('pebble: the way to his seat is too narrow');
   scene.updateMatrixWorld(true);
   const sees = (n: string, c: Cam, s: { x: number; z: number }, heights: number[]) => {
     const eye = camAt(c);

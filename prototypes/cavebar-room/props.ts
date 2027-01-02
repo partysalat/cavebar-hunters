@@ -3,7 +3,7 @@ import { normalMap, texture, uniform, uv, vec2 } from 'three/tsl';
 import * as THREE from 'three/webgpu';
 import { hash } from '../../src/draw/index.ts';
 import { pixelTexture } from '../../src/view/stage/index.ts';
-import { rockTexture, slateTexture, type EnvTexture } from './env.ts';
+import { rockTexture, slabTexture, slateTexture, type EnvTexture } from './env.ts';
 import type { Room } from './rooms.ts';
 import { light } from './stage.ts';
 
@@ -187,12 +187,18 @@ export function still(x: number, z: number, into: THREE.Object3D) {
   lamp('#7dffb0', 7, 5, [x + 0.6, 1.5, z + 0.7], into);
 }
 /** The bar: the cave wall runs on as a low wall, with the long flat stone on top, a foot rail and high stools */
-export function bar(r: Room, into: THREE.Object3D) {
+export type Counter = 'wood' | 'stone';
+export function bar(r: Room, into: THREE.Object3D, look: Counter) {
   const { from, to, stools } = r.counter!, z = r.table.z, w = to - from, mid = (from + to) / 2;
-  const top = new THREE.BoxGeometry(w + 0.1, 0.16, 1, 40, 1, 2), p = top.attributes.position;
-  for (let i = 0; i < p.count; i++) if (Math.abs(p.getZ(i)) > 0.4) p.setZ(i, p.getZ(i) + (hash(Math.round(p.getX(i) * 20), p.getZ(i) > 0 ? 1 : 2) - 0.5) * 0.07);
+  const stone = look === 'stone', high = stone ? 0.24 : 0.16; // the stone is heavier
+  const top = new THREE.BoxGeometry(w + 0.1, high, 1, 40, 1, 2), p = top.attributes.position;
+  for (let i = 0; i < p.count; i++) if (Math.abs(p.getZ(i)) > 0.4) p.setZ(i, p.getZ(i) + (hash(Math.round(p.getX(i) * 20), p.getZ(i) > 0 ? 1 : 2) - 0.5) * (stone ? 0.13 : 0.07));
   top.computeVertexNormals();
-  mesh(top, env(slateTexture(64, ['#8a8076', '#a0958a', '#b4a99c', '#c8bdae', '#dad0c0'], 5), 2, 1, '#fff4e4', 1.05), mid, 0.9, z, into);
+  if (stone) { // one picture over the whole slab, and the sides take a narrow part of it
+    const t = top.attributes.uv, n = top.attributes.normal;
+    for (let i = 0; i < t.count; i++) t.setXY(i, (p.getX(i) + Math.abs(n.getX(i)) * p.getZ(i)) / (w + 0.1) + 0.5, Math.abs(n.getY(i)) > 0.5 ? 0.5 - p.getZ(i) * 0.94 : 0.1 + p.getY(i) * 0.8);
+  }
+  mesh(top, stone ? env(slabTexture(Math.round(w * 48), 48), 1, 1, '#fff0e0', 1.1) : env(slateTexture(64, ['#8a8076', '#a0958a', '#b4a99c', '#c8bdae', '#dad0c0'], 5), 2, 1, '#fff4e4', 1.05), mid, 0.98 - high / 2, z, into);
   mesh(new THREE.BoxGeometry(w - 0.15, 0.84, 0.72, 24, 2, 1), env(rock, 7, 0.65, '#c8b4a4', 1.7), mid, 0.41, z, into);
   for (const [x, y, dz, s] of [[0.25, 0.5, 0.1, 0.62], [0.1, 1.0, -0.35, 0.55], [0.75, 0.2, 0.4, 0.34]]) mesh(lump(s, x * 9, 0.25, 2), M.stone, from + 0.2 + x, y, z + dz, into); // here the wall becomes the counter
   beam([from + 1, 0.2, z + 0.52], [to, 0.2, z + 0.52], 0.045, M.pale, into);
@@ -288,7 +294,49 @@ export const QUEST_THING: Record<number, string> = {
   4: 'Mulch: the seat for the dead, with a bowl that never gets empty.',
   5: 'The Stranger: the bare Golden Rib on the old hook over the counter.',
 };
-export function questThing(n: number, r: Room, into: THREE.Object3D) {
+export type Thing = 'seat' | 'bench' | 'bag' | 'lamps' | 'bowl' | 'rib';
+/** How much each thing glows, 0 to 1. main.ts sets it. */
+export const glow: Record<Thing, number> = { seat: 0, bench: 0, bag: 0, lamps: 0, bowl: 0, rib: 0 };
+export const shells = { on: true };
+/** Where each thing is, half of its width, where a Hero stands to use it, and what happens when a Hero uses it. Without `use`, it only shines when it is new. The texts are notes for the prototype. */
+export function things(r: Room): Record<Thing, { n: number; at: [number, number, number]; wide: number; use?: string; from?: [x: number, z: number] }> {
+  const { mulch, ash } = r.seat, a = Math.atan2(r.fire.z - mulch.z, r.fire.x - mulch.x) + 1.25, { tikk, ulf } = r.hero;
+  return {
+    seat: { n: 1, at: [ash.x, 0.6, ash.z], wide: 0 },
+    bench: { n: 2, at: [r.bench.x, 0.4, r.bench.z], wide: r.bench.half },
+    bag: { n: 2, at: [tikk.x + 0.6, 1.4, tikk.z - 1.05], wide: 0, from: [tikk.x + 0.1, tikk.z - 0.9], use: 'Bigger Snack bag: more Snacks for each Hunt' },
+    lamps: { n: 3, at: [ulf.x, 2.3, ulf.z - 1.9], wide: 1.3, from: [ulf.x, ulf.z - 0.5], use: 'Shell lamps: on and off' },
+    bowl: { n: 4, at: [mulch.x + Math.cos(a) * 0.55, 0.35, mulch.z + Math.sin(a) * 0.55], wide: 0, from: [mulch.x + 0.9, mulch.z - 0.8], use: 'Seat for the dead: room for a fifth Dish at the Meal' },
+    rib: { n: 5, at: [r.hook.x, r.hook.y - 0.2, r.hook.z + 0.35], wide: 1, from: [r.hook.x, r.hero.ulf.z - 0.5], use: 'The bare Golden Rib: only a trophy' },
+  };
+}
+/** Makes all parts of a thing glow in a slow beat, with a few sparks. The sparks also work without WebGL. */
+function shine(g: THREE.Group, name: Thing, r: Room) {
+  const parts: [THREE.MeshLambertNodeMaterial, number][] = [];
+  g.traverse((o) => {
+    if (!(o instanceof THREE.Mesh)) return;
+    const { userData } = o.material, m = (o.material = o.material.clone()) as THREE.MeshLambertNodeMaterial;
+    m.userData = userData; // clone() breaks the texture in it, which soft.ts needs
+    const own = m.emissive.getHex() ? m.emissiveIntensity : 0;
+    if (!own) m.emissive.set('#ffa53c');
+    parts.push([m, own]);
+  });
+  const { at: [x, y, z], wide } = things(r)[name];
+  const beat = (t: number) => glow[name] * (0.6 + 0.4 * Math.sin(t * 2.6));
+  live.push((t) => { for (const [m, own] of parts) m.emissiveIntensity = own ? (name === 'lamps' && !shells.on ? 0.04 : own * (1 + beat(t) * 0.5)) : beat(t) * 0.3; });
+  for (let i = 0; i < 5; i++) {
+    const s = mesh(box(0.05, 0.05, 0.05), new THREE.MeshBasicNodeMaterial({ color: new THREE.Color('#ffe09a').multiplyScalar(2) }), x, y, z, g);
+    s.castShadow = s.receiveShadow = false;
+    live.push((t) => { const u = (t * 0.4 + i / 5) % 1; s.position.set(x + (hash(i, 31) - 0.5) * (0.7 + wide * 2), y - 0.1 + u * 0.8, z + 0.25 + (hash(i, 32) - 0.5) * 0.3); s.scale.setScalar(Math.sin(u * Math.PI) * Math.min(1, glow[name] * 1.6)); s.visible = glow[name] > 0.02; });
+  }
+}
+export function questThing(n: number, r: Room, room: THREE.Object3D) {
+  const into = new THREE.Group();
+  room.add(into);
+  questParts(n, r, into);
+  shine(into, (['seat', 'bench', 'lamps', 'bowl', 'rib'] as const)[n - 1], r);
+}
+function questParts(n: number, r: Room, into: THREE.Group) {
   if (n === 1) {
     const { x, z, heading } = r.seat.ash, g = new THREE.Group();
     g.position.set(x, 0, z);
@@ -302,11 +350,13 @@ export function questThing(n: number, r: Room, into: THREE.Object3D) {
     const b = r.bench;
     mesh(box(b.half * 2, 0.17, 0.5), M.flat, b.x, 0.36, b.z, into).rotation.y = 0.02;
     for (const s of [-1, 1]) mesh(lump(0.28, s + 3, 0.2), M.stone, b.x + s * b.half * 0.7, 0.14, b.z, into);
-    const t = r.hero.tikk;
-    beam([t.x + 1.05, 0, t.z - 1.1], [t.x + 1.0, 1.9, t.z - 1.1], 0.05, M.dark, into);
-    beam([t.x + 1.0, 1.85, t.z - 1.1], [t.x + 0.55, 1.95, t.z - 1.05], 0.04, M.dark, into);
-    mesh(lump(0.32, 6, 0.15), M.hide, t.x + 0.6, 1.4, t.z - 1.05, into).scale.set(0.9, 1.15, 0.8);
-    mesh(new THREE.TorusGeometry(0.13, 0.04, 5, 8).rotateX(1.57), M.red, t.x + 0.6, 1.74, t.z - 1.05, into);
+    const t = r.hero.tikk, bag = new THREE.Group();
+    beam([t.x + 1.05, 0, t.z - 1.1], [t.x + 1.0, 1.9, t.z - 1.1], 0.05, M.dark, into.parent!);
+    beam([t.x + 1.0, 1.85, t.z - 1.1], [t.x + 0.55, 1.95, t.z - 1.05], 0.04, M.dark, into.parent!);
+    mesh(lump(0.32, 6, 0.15), M.hide, t.x + 0.6, 1.4, t.z - 1.05, bag).scale.set(0.9, 1.15, 0.8);
+    mesh(new THREE.TorusGeometry(0.13, 0.04, 5, 8).rotateX(1.57), M.red, t.x + 0.6, 1.74, t.z - 1.05, bag);
+    into.parent!.add(bag);
+    shine(bag, 'bag', r);
   } else if (n === 3) {
     const u = r.hero.ulf, [x0, x1, z0] = [u.x - 1.4, u.x + 1.3, u.z - 1.9];
     for (let i = 0; i < 7; i++) {
@@ -315,7 +365,8 @@ export function questThing(n: number, r: Room, into: THREE.Object3D) {
       const s = mesh(lump(0.12, i, 0.15), new THREE.MeshLambertNodeMaterial({ color: ['#ffe0a8', '#ffc8b0', '#c8ecf0'][i % 3], emissive: ['#e08a30', '#d06848', '#48a0b0'][i % 3], emissiveIntensity: 1.6 }), x, y - 0.15, z0, into);
       s.castShadow = false;
     }
-    lamp('#ffc890', 11, 6, [(x0 + x1) / 2, 2, z0 + 0.7], into);
+    const l = lamp('#ffc890', 11, 6, [(x0 + x1) / 2, 2, z0 + 0.7], into);
+    live.push(() => { if (!shells.on) l.intensity = 0; });
   } else if (n === 4) {
     const { x, z } = r.seat.mulch;
     mesh(lump(0.38, 2, 0.15), M.soot, x, 0.15, z, into).scale.set(1, 0.6, 1);

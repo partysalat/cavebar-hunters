@@ -30,7 +30,7 @@ export interface Room {
   solids: Solid[];
   counter?: { from: number; to: number; stools: number[] }; // a real bar: it grows out of the left wall, and the Guests sit on high stools
   nook?: { x: number; z: number; r: number }; // the pantry
-  follow: [x: number, back: number, front: number]; // how far the camera goes from the middle of the room
+  follow: [x: number, back: number, front: number, left?: number]; // how far the camera goes from the middle of the room
 }
 
 const to = (x: number, z: number, at: { x: number; z: number }): Spot => ({ x, z, heading: (Math.atan2(at.z - z, at.x - x) * 180) / Math.PI });
@@ -118,36 +118,36 @@ export const ROOMS: Record<VariantId, Room> = {
     name: 'Storm rock with a kitchen', w: 6.2, d: 4.7, round: 3.2,
     door: { x: 2.8, z: 4.8, gap: 2.3, side: 'front' },
     fire: fd,
-    table: { x: 0.5, z: -1.5, half: 2.6, turn: 0 },
+    table: { x: 0.55, z: -1.5, half: 2.6, turn: 0 },
     hook: { x: 1.9, y: 2.4, z: -4.45, turn: 0 },
-    board: { x: -0.3, z: -4.1, turn: 0 },
-    hero: {
-      orm: { x: -3.6, z: -2.4, heading: 90, low: 0 },
-      borr: { x: -1.2, z: -2.45, heading: 90, low: 0 },
-      tikk: { x: 0.9, z: -2.45, heading: 90, low: 0 },
-      ulf: { x: 2.95, z: -2.45, heading: 90, low: 0 },
+    board: { x: -1.3, z: -4.15, turn: 0 },
+    hero: { // each one has his own corner. Only Ulf stands at the counter: he serves.
+      orm: { x: 3.8, z: -2.95, heading: 45, low: 0 },
+      borr: { x: -2.75, z: -2.95, heading: 135, low: 0 },
+      tikk: { x: 4.15, z: 1.3, heading: 45, low: -52 },
+      ulf: { x: 0.5, z: -2.4, heading: 90, low: 0 },
     },
     seat: {
-      ash: ring(fd, 160), pebble: { x: -3.0, z: 3.4, heading: 270 }, pip: { x: -4.0, z: 3.35, heading: 300 }, sella: { x: -1.95, z: 3.35, heading: 240 },
-      mulch: ring(fd, 186, 2.35), flint: ring(fd, 12), merle: ring(fd, 37),
-      stranger: { x: 0.05, z: -0.65, heading: 270 }, nettle: { x: 1.3, z: -0.65, heading: 270 },
+      ash: ring(fd, 154), pebble: { x: -3.0, z: 3.4, heading: 270 }, pip: { x: -4.2, z: 3.35, heading: 300 }, sella: { x: -1.7, z: 3.35, heading: 240 },
+      mulch: ring(fd, 198, 2.4), flint: ring(fd, 8), merle: ring(fd, 334),
+      stranger: { x: -1.9, z: -0.65, heading: 270 }, nettle: { x: 1.35, z: -0.55, heading: 180 },
     },
-    meal: { borr: { x: -1.3, z: -2.35, heading: 90 }, orm: { x: -0.1, z: -2.35, heading: 90 }, tikk: { x: 1.1, z: -2.35, heading: 90 }, ulf: { x: 2.3, z: -2.35, heading: 90 } },
-    bench: { x: -2.97, z: 3.4, half: 1.5 },
+    meal: { borr: { x: -3.25, z: -0.6, heading: 45 }, ulf: { x: 0.5, z: -2.4, heading: 90 }, tikk: { x: 3.0, z: 0.25, heading: 180 }, orm: { x: 3.35, z: -2.0, heading: 135 } },
+    bench: { x: -2.97, z: 3.4, half: 1.65 },
     mulchBefore: { x: -5.1, z: 0.2, heading: 300 },
     yard: [{ x: 4.8, z: 6.9, heading: 180 }, { x: 3.6, z: 7.0, heading: 0 }, { x: 1.5, z: 11.6, heading: 270 }],
-    solids: [[-1.35, -1.5, 4.85, 0.4], [-4.3, -3.75, 0.7, 0.2], [5.55, -1.3, 0.45, 0], [-5.0, -2.7, 0.55, 0], [-2.5, -3.75, 0.7, 0.5], [2.2, -3.75, 0.7, 0.35], [4.3, -3.6, 0.85, 0.4], [7.0, -3.5, 0.8, 0.2]],
-    counter: { from: -6.3, to: 3.5, stools: [-1.2, 0.05, 1.3, 2.7] },
+    solids: [[-1.9, -1.5, 4.3, 0.4], [4.9, -3.3, 0.55, 0], [-3.95, -3.75, 0.7, 0.5], [-5.2, -2.6, 0.55, 0], [1.9, -3.75, 0.85, 0.4], [3.25, -4.05, 0.55, 0.2], [5.3, 1.5, 0.5, 0.95], [7.0, -3.5, 0.8, 0.2]],
+    counter: { from: -6.3, to: 2.4, stools: [-1.9, -0.7, 0.5, 1.95] },
     nook: { x: 6.8, z: -2.5, r: 1.3 },
-    follow: [1.9, 0.9, 1.5],
+    follow: [1.9, 0.9, 1.5, 0.75],
   },
 };
 
 // ---------- Walking ----------
-const CELL = 0.2, BODY = 0.26, X0 = -10, Z0 = -7, NX = 150, NZ = 110;
+const CELL = 0.2, X0 = -10, Z0 = -7, NX = 150, NZ = 110;
 export class Walks {
   free = new Uint8Array(NX * NZ);
-  constructor(readonly room: Room, extra: Solid[] = []) {
+  constructor(readonly room: Room, extra: Solid[] = [], BODY = 0.26) {
     const all: Solid[] = [...room.solids, [room.fire.x, room.fire.z, 1.5, 0], ...extra];
     for (let j = 0; j < NZ; j++) for (let i = 0; i < NX; i++) {
       const [x, z] = [X0 + i * CELL, Z0 + j * CELL];
@@ -224,5 +224,5 @@ export function guestSpot(room: Room, g: Exclude<GuestName, 'dash'>, step: numbe
   if (step === 1 && g === 'flint') return { ...room.yard[0], sit: false }; // they argue in front of the door
   if (step === 1 && g === 'merle') return { ...room.yard[1], sit: false };
   if (g === 'mulch' && !done.has(4)) return { ...room.mulchBefore, sit: false };
-  return { ...room.seat[g], sit: !(g === 'ash' && !done.has(1)) }; // Granny Ash only sits after Quest 1
+  return { ...room.seat[g], sit: !(g === 'ash' && !done.has(1)) && !(g === 'nettle' && room.counter) }; // Granny Ash only sits after Quest 1. Nettle stands at the counter and judges a drink.
 }

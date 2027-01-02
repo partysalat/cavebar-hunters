@@ -180,6 +180,24 @@ export function raster(items: Placed[], ramps: Ramps, res: number, fr: Frame): R
             const rr = Math.hypot(x - pv[0], y - pv[1]);
             const st = Math.floor(an * strands + Math.sin(rr * 0.22) * 0.5);
             t += (hash(st, 7) - 0.5) * 0.7 + (hash(st, Math.floor(rr / 9)) - 0.5) * 0.25;
+          } else if (s.tex === 'net') {
+            // Knots in a diamond pattern
+            const [u, v] = [(((x + y) / 5) % 1 + 1) % 1, (((x - y) / 5) % 1 + 1) % 1];
+            t += u < 0.24 || v < 0.24 ? 0.16 : -0.42;
+          } else if (s.tex === 'hide') {
+            // Mostly flat, with worn spots and short scratches
+            const n = Math.sin(x * 0.45 + Math.sin(y * 0.3) * 2) + Math.sin(y * 0.5 + Math.sin(x * 0.27) * 2.4);
+            t = 0.55 + (t - 0.55) * 0.55 + (n > 1.25 ? 0.2 : n < -1.2 ? -0.2 : 0);
+            if (hash(Math.floor(x / 1.7), Math.floor(y / 3.1)) > 0.94) t -= 0.3;
+          } else if (s.tex === 'grass') {
+            const col = Math.floor(x * 0.62 + y * 0.03 * Math.sign(x) + Math.sin(y * 0.3) * 0.3);
+            t += (hash(col, 5) - 0.5) * 0.75 + (hash(col, Math.floor(y / 6)) - 0.5) * 0.2;
+          } else if (s.tex === 'leaves') {
+            // Rows of leaves, each row in front of the one above
+            const row = Math.floor(y / 5);
+            const u = ((x / 5.4 + (row % 2) * 0.5) % 1 + 1) % 1 - 0.5;
+            const v = y / 5 - row;
+            t += Math.abs(u) * 2 > 0.35 + v * 0.75 ? -0.45 : Math.abs(u) < 0.09 ? -0.15 : hash(row, Math.floor(x / 5.4 + (row % 2) * 0.5)) * 0.4 - 0.08;
           } else if (s.tex === 'grain') {
             t += (hash(Math.floor(x * 0.9), Math.floor(y / 7)) - 0.5) * 0.4;
           }

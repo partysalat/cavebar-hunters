@@ -28,12 +28,25 @@ export const BASE: Ramps = {
   steel: ['#2a3444', '#5c6c84', '#8c9cb4', '#c0cede', '#f0f8ff'],
 };
 
+// Something with a real place in 3D on the head or the torso: [forward, up, to the main hand].
+export interface Solid {
+  on: 'head' | 'torso';
+  pts: [number, number, number][]; // a stroke through these points, or the place of `shapes`
+  mat?: string;
+  r?: number | [number, number];
+  tone?: number;
+  shapes?: Shape[]; // keep their form and sit at the first point
+  flat?: number; // width of `shapes` from the side, 1 = round
+  sway?: boolean; // the far end follows the hair of the pose
+  z?: number; // draw order when it is on the near side
+}
 export interface Hero {
   id: string;
   name: string;
   ramps: Ramps;
   parts: Record<View, Part[]>;
   build: BuildKey;
+  solids?: Solid[];
   offhand?: Shape[]; // in the free hand, but only with a one-handed weapon
 }
 
@@ -72,7 +85,10 @@ const fingers: Shape[] = [
 ];
 const knuckles: Shape[] = [palm, ...[3.4, 0, -3.4].map((y) => line([[-8, y + 0.4], [-3, y]], 0.6)), line([[-2.4, 5], [-1.4, 0], [-2.4, -5]], 0.5, 1)];
 // `side`: 1 = thumb at +x, -1 = thumb at -x. `inside`: the fingers are on the side of the viewer.
-export const fist = (build: BuildKey, inside: boolean, side: number): Shape[] => (inside ? fingers : knuckles).map((s) => scale(s, BUILDS[build].limb * side, BUILDS[build].limb));
+export const fist = (build: BuildKey, inside: boolean, side: number): Shape[] => {
+  const k = BUILDS[build].hand ?? BUILDS[build].limb;
+  return (inside ? fingers : knuckles).map((s) => scale(s, k * side, k));
+};
 const thigh: Shape[] = [
   sh('skin', [[-8, 4], [-10, -4], [-7.5, -15], [7.5, -15], [10, -4], [8, 4]], { bevel: 8 }),
 ];
@@ -134,15 +150,20 @@ export function body(view: View): Part[] {
 
 // ---------- Build: how muscular the shared body is. The same shapes, only scaled. ----------
 
-interface Build {
+export interface Build {
   limb: number; // width of arms, legs and hands
   torso: number; // width of the torso, fur and cape
   shoulder: number;
   head: number;
   muscles: boolean; // draw the muscle lines
+  arm?: number; // width of the arms, hands and legs, if not `limb`
+  hand?: number;
+  leg?: number;
+  neck?: number; // moves the head up or down, so it sits between the shoulders
+  side?: V[]; // [height, half depth] of the torso from the side. Without it, the depth follows the width, and only fur hides the shoulders.
   height: number; // the whole body, 1 = a Hero. The pixel size stays the same.
 }
-export type BuildKey = 'hero' | 'slim' | 'big' | 'child';
+export type BuildKey = string;
 export const BUILDS: Record<BuildKey, Build> = {
   hero: { limb: 0.87, torso: 0.91, shoulder: 22.5, head: 0.88, muscles: true, height: 1 },
   slim: { limb: 0.68, torso: 0.72, shoulder: 17, head: 0.86, muscles: false, height: 1 },
@@ -152,7 +173,7 @@ export const BUILDS: Record<BuildKey, Build> = {
 export const withBuild = (h: HeroData, key: BuildKey): Hero => {
   const b = BUILDS[key];
   const fit = (p: Part): Part => {
-    const [kx, ky] = p.bone === 'head' ? [b.head, b.head] : p.bone === 'torso' || p.bone === 'cape' ? [b.torso, 1] : p.bone.startsWith('foot') ? [1, 1] : [b.limb, 1];
+    const [kx, ky] = p.bone === 'head' ? [b.head, b.head] : p.bone === 'torso' || p.bone === 'cape' ? [b.torso, 1] : p.bone.startsWith('foot') ? [b.leg ? 0.6 + b.leg * 0.4 : 1, b.leg ? 0.8 + b.leg * 0.2 : 1] : p.bone.startsWith('hand') ? [b.hand ?? b.limb, b.hand ?? 1] : [(/^(upper|fore)/.test(p.bone) ? b.arm : b.leg) ?? b.limb, 1];
     return { ...p, shapes: p.shapes.filter((s) => b.muscles || !s.detail).map((s) => scale(s, kx, ky)) };
   };
   return { ...h, build: key, parts: { front: h.parts.front.map(fit), back: h.parts.back.map(fit) } };

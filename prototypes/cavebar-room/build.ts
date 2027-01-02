@@ -2,7 +2,7 @@
 import * as THREE from 'three/webgpu';
 import { hash } from '../../src/draw/index.ts';
 import { earthTexture, fbm, floorTexture, rockTexture } from './env.ts';
-import { bar, barrel, beam, box, cloth, emptyBowl, env, feast, fireRing, flatStone, hearth, hook, jug, lamp, live, lump, M, matte, menuBoard, mesh, pantry, pole, questThing, rock, seat, shadowOnly, shelf, spots, still, workTable, bowl } from './props.ts';
+import { bar, barrel, beam, box, cloth, emptyBowl, env, feast, fireRing, flatStone, hearth, hook, jug, lamp, live, lump, M, matte, menuBoard, mesh, pantry, pole, questThing, rock, seat, shadowOnly, shelf, spots, still, workTable, bowl, type Counter } from './props.ts';
 import { guestSpot, GUEST_NAMES, isHere, ROOMS, type Room, type VariantId } from './rooms.ts';
 import type { Mood } from './stage.ts';
 
@@ -147,31 +147,34 @@ function roomA(r: Room, g: THREE.Group, cover: THREE.Group) {
   menuBoardLight(r, g);
 }
 // ---------- D: the same cave with a counter, a kitchen behind it and a pantry ----------
-function roomD(r: Room, g: THREE.Group, cover: THREE.Group, step: number) {
+function roomD(r: Room, g: THREE.Group, cover: THREE.Group, step: number, counter: Counter) {
   cave(r, g, cover);
   quiet(mesh(new THREE.CircleGeometry(2.7, 24).rotateX(-Math.PI / 2), env(rock, 2, 2, '#c8a888', 1.6), r.nook!.x + 0.1, 0.03, r.nook!.z, g));
-  bar(r, g);
+  bar(r, g, counter);
   const on = 0.98, z = r.table.z;
-  for (const [x, m] of [[-1.75, M.honey], [1.3, M.honey], [0.05, undefined]] as const) bowl(x, on, z + 0.2, g, m);
-  mesh(box(0.7, 0.06, 0.4), M.pale, -0.6, 1.0, z - 0.1, g); mesh(lump(0.16, 2), M.meat, -0.55, 1.1, z - 0.1, g).scale.x = 1.5;
-  for (let i = 0; i < 4; i++) jug(-4.5 + i * 0.36, on, z - 0.05 + hash(i, 3) * 0.15, g, i % 3 ? M.spirit : M.clay, 0.75); // drinks of Orm
-  mesh(box(0.5, 0.12, 0.5), M.dark, 2.05, on + 0.05, z - 0.05, g); barrel(2.05, on + 0.4, z - 0.05, g, true, 0.28); // the barrel with the tap
-  jug(3.15, on, z, g, M.clay, 0.7);
-  // Kitchen, from left to right: Orm, Borr, Tikk, Ulf
-  still(-5.0, -2.7, g);
-  shelf(-4.3, -3.75, 1.3, 0.36, 'spirit', g);
-  for (let i = 0; i < 5; i++) beam([-5.1 + i * 0.35, 2.9, -3.8], [-5.1 + i * 0.35, 2.35 - hash(i, 2) * 0.3, -3.8], 0.06, i % 2 ? M.green : M.olive, g); // herbs to dry
-  hearth(-2.5, -3.85, g);
-  beam([-3.5, 2.75, -4.2], [-1.6, 2.75, -4.2], 0.05, M.dark, g);
-  for (let i = 0; i < 4; i++) { const x = -3.3 + i * 0.5; beam([x, 2.75, -4.2], [x, 2.4, -4.2], 0.015, M.dark, g); mesh(lump(0.15, i), i % 2 ? M.meat : M.bone, x, 2.25, -4.15, g).scale.y = 1.5; }
-  workTable(2.2, -3.75, 1.4, 0.7, g);
-  mesh(box(1.9, 0.25, 0.55), M.dark, 4.3, 0.15, -3.6, g);
-  for (const [x, y] of [[3.8, 0.68], [4.65, 0.68], [4.22, 1.38]]) barrel(x, y, -3.6, g, true, 0.38);
-  barrel(5.55, 0.49, -1.3, g);
+  for (const [x, m] of [[-1.9, M.honey], [1.3, M.honey], [-0.7, undefined]] as const) bowl(x, on, z + 0.2, g, m);
+  mesh(box(0.5, 0.12, 0.5), M.dark, 1.95, on + 0.05, z - 0.05, g); barrel(1.95, on + 0.4, z - 0.05, g, true, 0.28); // the barrel with the tap
+  jug(-0.15, on, z - 0.15, g, M.clay, 0.8);
+  // Borr, back left: the hearth, meat, a board with food for the counter, and wood for the fire
+  hearth(-3.95, -3.85, g);
+  beam([-5.0, 2.75, -4.05], [-2.8, 2.75, -4.2], 0.05, M.dark, g);
+  for (let i = 0; i < 5; i++) { const x = -4.8 + i * 0.45; beam([x, 2.75, -4.1], [x, 2.4, -4.1], 0.015, M.dark, g); mesh(lump(0.15, i), i % 2 ? M.meat : M.bone, x, 2.25, -4.05, g).scale.y = 1.5; }
+  mesh(box(0.7, 0.06, 0.4), M.pale, -3.1, 1.0, z - 0.05, g); mesh(lump(0.16, 2), M.meat, -3.05, 1.1, z - 0.05, g).scale.x = 1.5;
+  for (let i = 0; i < 3; i++) bowl(-4.4 + i * 0.4, on, z - 0.05, g, i % 2 ? M.honey : undefined);
+  for (let i = 0; i < 6; i++) { const y = 0.13 + Math.floor(i / 3) * 0.22, zz = -2.9 + (i % 3) * 0.27 + (i > 2 ? 0.1 : 0); beam([-5.65, y, zz], [-4.8, y, zz], 0.12, i % 2 ? M.wood : M.dark, g); }
+  // Ulf, at the counter: the barrels are behind him
+  mesh(box(1.9, 0.25, 0.55), M.dark, 1.9, 0.15, -3.75, g);
+  for (const [x, y] of [[1.45, 0.68], [2.3, 0.68], [1.87, 1.38]]) barrel(x, y, -3.75, g, true, 0.38);
+  // Orm, back right, next to the pantry: the still, his drinks and herbs
+  still(4.9, -3.3, g);
+  shelf(3.25, -4.05, 1.1, 0.36, 'spirit', g);
+  for (let i = 0; i < 5; i++) beam([3.6 + i * 0.35, 2.9, -3.95], [3.6 + i * 0.35, 2.35 - hash(i, 2) * 0.3, -3.95], 0.06, i % 2 ? M.green : M.olive, g);
+  // Tikk, at the right wall
+  workTable(5.3, 1.5, 0.95, 1.8, g);
   // Pantry
   pantry(7.0, -3.5, step, g);
   jug(7.7, 0.03, -2.4, g, M.clay, 1.3); mesh(lump(0.34, 5, 0.15), M.hide, 7.75, 0.28, -2.9, g); // a big jug and a sack
-  torch(6.0, 1.9, -3.75, g, 9); torch(3.1, 2.1, -4.25, g, 8); torch(-5.75, 1.5, -0.3, g, 6);
+  torch(6.0, 1.9, -3.75, g, 9); torch(0.2, 2.1, -4.4, g, 8); torch(-5.75, 1.5, -0.3, g, 6); torch(5.9, 1.5, 0.15, g, 9);
   menuBoardLight(r, g);
 }
 const menuBoardLight = (r: Room, into: THREE.Object3D) => void lamp('#ffd8a0', 3.5, 3.5, [r.board.x, 2.3, r.board.z + 1.3], into);
@@ -282,11 +285,11 @@ function roomC(r: Room, g: THREE.Group) {
   for (let i = 0; i < 11; i++) quiet(mesh(lump(12 + hash(i, 3) * 10, i, 0.25, 2), hill, (i - 5) * 17, -4, -60 - hash(i, 5) * 20, g));
 }
 
-export function buildRoom(id: VariantId, step: number, done: ReadonlySet<number>): Built {
+export function buildRoom(id: VariantId, step: number, done: ReadonlySet<number>, counter: Counter): Built {
   live.length = 0;
   const r = ROOMS[id], group = new THREE.Group(), cover = new THREE.Group(), shown = { roof: 0 };
   group.add(cover);
-  ({ A: () => roomA(r, group, cover), D: () => roomD(r, group, cover, step), B: () => roomB(r, group, cover), C: () => roomC(r, group) })[id]();
+  ({ A: () => roomA(r, group, cover), D: () => roomD(r, group, cover, step, counter), B: () => roomB(r, group, cover), C: () => roomC(r, group) })[id]();
   fireRing(r.fire, group);
   if (!r.counter) flatStone(r.table, group);
   hook(r.hook, group);

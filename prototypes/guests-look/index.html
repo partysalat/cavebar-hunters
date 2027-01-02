@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>PROTOTYPE: look of the Guests (JK-41)</title>
+    <style>
+      body { margin: 0; background: #685c4e; color: #fff4dc; font: 15px system-ui, sans-serif; padding-bottom: 180px; }
+      h2 { margin: 18px 16px 0; font-size: 15px; font-weight: 600; }
+      .row { display: flex; flex-wrap: wrap; padding: 0 8px; }
+      figure { margin: 0; text-align: center; cursor: pointer; }
+      figure.on { background: #ffffff1c; }
+      figcaption { padding-bottom: 8px; } figcaption small { display: block; opacity: 0.75; }
+      canvas { image-rendering: pixelated; display: block; margin: auto; }
+      body.bar { background: #2a1c16; } .bar canvas { filter: brightness(0.62) sepia(0.25); }
+      canvas.spirit { filter: drop-shadow(0 0 5px #7cf0d0a0) !important; }
+      .dark canvas { filter: brightness(0) !important; }
+      nav { position: fixed; bottom: 0; left: 0; right: 0; background: #1c1512; padding: 8px; }
+      nav div { display: flex; gap: 8px; flex-wrap: wrap; } nav div:first-child:not(:empty) { padding-bottom: 10px; }
+      button { font: inherit; min-height: 44px; padding: 0 12px; border: 1px solid #7a6450; border-radius: 6px; background: #3a2c24; color: inherit; touch-action: manipulation; }
+      button[aria-pressed='true'] { background: #e0c27a; color: #1c1512; }
+    </style>
+  </head>
+  <body>
+    <main></main>
+    <nav></nav>
+    <script type="module" src="./main.ts"></script>
+  </body>
+</html>

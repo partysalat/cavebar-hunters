@@ -185,7 +185,7 @@ export function createSoft(canvas: HTMLCanvasElement, scene: THREE.Scene, camera
     const meter = (H / 2) * camera.projectionMatrix.elements[5] / far, pitch = -camera.rotation.x, tan = Math.tan(pitch), { width: w, height: h } = pic.color.image, d = pic.color.image.data as Uint8Array;
     lightAt(one.copy(foot).setY(foot.y + 1).clone(), new THREE.Vector3(0, 0.3, 1).normalize(), lit, 0, 0.62);
     const at = foot.clone().setY(1), s = inSun((at.dot(right) / WIDE + 1) * SUN / 2, (at.dot(up) / WIDE + 1) * SUN / 2, at.dot(toSun)) ? (lit[3] * L.sun.intensity) / Math.PI : 0;
-    const [r, g, b] = [lit[0] + L.sun.color.r * s, lit[1] + L.sun.color.g * s, lit[2] + L.sun.color.b * s], k = faint ? 0.5 : 1;
+    const [r, g, b] = [lit[0] + L.sun.color.r * s, lit[1] + L.sun.color.g * s, lit[2] + L.sun.color.b * s].map((v) => (faint ? v + 0.3 : v));
     const [rx, ry] = [0.45 * meter, 0.45 * meter * Math.max(0.12, Math.sin(pitch))];
     if (!faint) for (let j = Math.max(0, Math.ceil(y - ry)); j < Math.min(H, y + ry); j++) for (let i = Math.max(0, Math.ceil(x - rx)); i < Math.min(W, x + rx); i++) {
       const o = j * W + i, in2 = ((i - x) / rx) ** 2 + ((j - y) / ry) ** 2;
@@ -198,7 +198,7 @@ export function createSoft(canvas: HTMLCanvasElement, scene: THREE.Scene, camera
         const t = (row * w + Math.min(w - 1, Math.floor(((i + 0.5 - left) / wide) * w))) * 4, o = j * W + i;
         if (d[t + 3] < 128 || depth <= near[o]) continue;
         if (!faint) near[o] = depth;
-        const q = o * 3;
+        const q = o * 3, k = d[t + 3] / 255;
         rgb[q] += (LINEAR[d[t]] * r - rgb[q]) * k; rgb[q + 1] += (LINEAR[d[t + 1]] * g - rgb[q + 1]) * k; rgb[q + 2] += (LINEAR[d[t + 2]] * b - rgb[q + 2]) * k;
       }
     }
