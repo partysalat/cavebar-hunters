@@ -48,6 +48,7 @@ These Guests give Quests. The Hero who makes the Dish speaks with them.
 - The player always sees Mulch faintly. Only Orm sees and hears him. The other Heroes react only to the half of Orm.
 - After Quest 4, Mulch has a seat and a drink. He stays and complains about the seat.
 - The Stranger knows small things that they should not know, and never explains them. They do not look very old.
+- The Stranger wears a cord with one small sign of each Tribe: a bone, a shell, a knot and a leaf. Each Hero sees something from home. No text in the game explains the cord.
 - Never tell the player if the Stranger is a man or a woman. In German, always use the name "Fremder Gast", not "der Fremde" or "die Fremde".
 
 These Guests give no Quests. Each one has a running joke.
