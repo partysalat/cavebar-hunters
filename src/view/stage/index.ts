@@ -19,7 +19,10 @@ export async function createStage(canvas: HTMLCanvasElement): Promise<Stage> {
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFShadowMap;
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
-  await renderer.init();
+  await renderer.init().catch((error) => {
+    if (canvas.getContext('webgl2')) throw error;
+    throw new Error('This browser has no WebGPU and no WebGL2, so it cannot show the game. Try a different browser, or turn on hardware acceleration.', { cause: error });
+  });
 
   const scene = new THREE.Scene();
   scene.background = new THREE.Color('#050407');
