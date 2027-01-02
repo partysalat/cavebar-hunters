@@ -76,6 +76,18 @@ _Avoid_: QTE, quick-time event, special, finisher
 The jump by which a target gets clear of an attack that misses. The attack roll decides it, and the player presses nothing.
 _Avoid_: Block, parry, evade
 
+**Habit**:
+The rule by which a Dino chooses whom it attacks. Each Dino has its own, and the player can read it.
+_Avoid_: AI, aggro, targeting
+
+**Trait**:
+The one special rule of a normal Dino, such as the bees of Honeyback.
+_Avoid_: Passive, perk, feature
+
+**Rumble**:
+The attack of Old Grumblegut that marks the ground one round before rocks fall there.
+_Avoid_: Area attack, telegraph, rockfall (the blocked tunnel in the Lair)
+
 **Encounter**:
 One fight between the Party and one or more Dinos.
 _Avoid_: Battle, fight, combat
