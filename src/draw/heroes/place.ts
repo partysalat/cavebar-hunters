@@ -95,10 +95,10 @@ export function placeHero(hero: Hero, weapon: Weapon, yaw: number, pose: Pose, l
   // ----- Round body parts: x of the drawing -> angle around the body -> x after the turn -----
   const turn = (view: boolean, from = yaw) => rad(((((view ? 90 : 270) - from) % 360) + 540) % 360 - 180);
   // `stick`: the outer edge stays on the outer edge, so hair and hides always go all the way around.
-  const around = (x: number, r: number, depth: number, phi: number, stick: boolean): number => {
+  const around = (x: number, r: number, depth: number, phi: number, stick: boolean, hem = 1): number => {
     const [C, D] = [Math.cos(phi), Math.sin(phi)];
     const w = Math.hypot(r * C, depth * D);
-    const out = Math.max(0, Math.abs(x) - r);
+    const out = Math.max(0, Math.abs(x) - r) * (1 - (1 - hem) * Math.abs(D));
     if (stick && Math.abs(x) >= r * 0.88) return Math.sign(x) * (w + out);
     const a = Math.asin(clamp(x / r, -1, 1));
     const edge = Math.atan2(r * C, depth * D);
@@ -122,11 +122,19 @@ export function placeHero(hero: Hero, weapon: Weapon, yaw: number, pose: Pose, l
   const phi = turn(front, front ? clamp(spun, -12, 192) : clamp(spun, 168, 372));
   const [C, D] = [Math.cos(phi), Math.sin(phi)];
   const chestR = (y: number) => (15 + clamp(y / 25, 0, 1) * 10.5) * build.torso;
+  const sideR = (y: number, depth: number) => {
+    const s = build.side;
+    if (!s) return chestR(y) * depth;
+    const i = clamp(s.findIndex((q) => q[0] > y), 1, s.length - 1) || 1;
+    const j = y >= s[s.length - 1][0] ? s.length - 1 : i;
+    const [a, b] = [s[j - 1], s[j]];
+    return a[1] + (b[1] - a[1]) * clamp((y - a[0]) / (b[0] - a[0]), 0, 1);
+  };
   const T = (shapes: Shape[], f: (q: Shape) => Shape | null) => shapes.flatMap((q) => f(q) ?? []).map((q) => sized(q, 1, tall));
   const wrapT = (depth: number, all = false) => (q: Shape): Shape | null => {
-    const wide = Math.max(...q.pts.map(([x, y]) => Math.abs(x) / chestR(y))) > 0.93 && lowY(q) < 6;
+    const wide = Math.max(...q.pts.map(([x, y]) => Math.abs(x) / chestR(y))) > 0.93 && (!!build.side || lowY(q) < 6);
     if (!wide && !all && !seen(q, chestR, depth, phi)) return null;
-    return warp(q, ([x, y]) => [around(x, chestR(y), chestR(y) * depth, phi, wide || all), y]);
+    return warp(q, ([x, y]) => [around(x, chestR(y), sideR(y, depth), phi, wide || all, build.side ? 0.6 : 1), y]);
   };
   // A part that keeps its shape and sits at one place: x to the side, z to the front of the body
   const rigid = (q: Shape, x: number, z: number, view: number, squeeze = 1): Shape => warp(q, ([a, b]) => [(a - x) * squeeze + x * Math.cos(view) + z * Math.sin(view), b]);
@@ -176,7 +184,7 @@ export function placeHero(hero: Hero, weapon: Weapon, yaw: number, pose: Pose, l
     return [warp(q, ([x, y]) => [around(x - (view ? 1.2 : 0), headR(y), headR(y), f, st) + out(y), y])];
   };
   const act = headPose(look);
-  const head: Bone = { x: neck[0], y: neck[1] + act.lift, rot: rad(p.head) * c + rad(act.roll) };
+  const head: Bone = { x: neck[0], y: neck[1] + act.lift + (build.neck ?? 0), rot: rad(p.head) * c + rad(act.roll) };
   const face = applyFace(drawing('head', true), look, hk);
   const isHair = (q: Shape) => topY(q) > 40 * hk; // or a bald skull
   const nape = hero.parts.back.filter((q) => q.bone === 'head').flatMap((q) => q.shapes.slice(2)); // without the ears
@@ -191,7 +199,9 @@ export function placeHero(hero: Hero, weapon: Weapon, yaw: number, pose: Pose, l
   };
   if (front) {
     add(1, long.flatMap(wrapH(true, () => true)), head);
-    add(9.9, nape.flatMap(wrapH(false, () => true)), head);
+    const hangs = (q: Shape) => !!build.side && lowY(q) < -6 * hk; // long hair stays behind the body
+    add(9.9, nape.filter((q) => !hangs(q)).flatMap(wrapH(false, () => true)), head);
+    add(1.1, nape.filter(hangs).flatMap(wrapH(false, () => true)), head);
     add(10, face.filter((q) => !long.includes(q)).flatMap(wrapH(true, isHair)).map((q) => (Math.abs(Math.cos(turn(true, yawH))) < 0.5 && isHair(q) ? { ...q, line: false } : q)), head);
     if (Math.abs(cH) > 0.85) {
       const k = Math.sign(cH) * hk;
@@ -206,6 +216,28 @@ export function placeHero(hero: Hero, weapon: Weapon, yaw: number, pose: Pose, l
     // The skull below the hair, so there is no gap at the cheek and the neck
     add(9.85, face.filter((q) => q.mat === 'skin' && topY(q) > 34 * hk && lowY(q) < 8 * hk).flatMap(wrapH(true, () => true)), head);
     add(10.1, ear(false), head);
+  }
+
+  // ----- Things with a place in 3D on the head or the torso -----
+  for (const q of hero.solids ?? []) {
+    const onHead = q.on === 'head';
+    const a = rad(onHead ? yawH : spun);
+    const [ca, sa, k] = [Math.cos(a), Math.sin(a), onHead ? hk : 1];
+    const wide = onHead ? hk : build.torso;
+    const n = q.pts.length - 1;
+    const at2 = q.pts.map(([f, u, sd], i): V3 => {
+      const [ff, uu, ss] = [f * k, u * k, sd * wide];
+      const e = q.sway ? (i / n) ** 1.4 : 0;
+      const [F, U, S] = [ff + p.hair[0] * e, uu + p.hair[1] * e, ss + p.hair[2] * e];
+      const depth = F * sa + S * ca;
+      return [F * ca - S * sa, U - depth * TILT, depth];
+    });
+    const near = at2.reduce((m, v) => m + v[2], 0) / at2.length > (onHead ? -3 : 0);
+    const z = near ? q.z ?? (onHead ? 10.6 : 7.7) : onHead ? 0.9 : 2;
+    const [x, y] = at2[0];
+    const squeeze = ((q.flat ?? 1) + (1 - (q.flat ?? 1)) * Math.abs(sa)) * (sa < -0.01 ? -1 : 1); // from behind, left is right
+    const list: Shape[] = q.shapes ? q.shapes.map((w) => warp(scale(w, k, k), ([u, v]): V => [x + u * squeeze, y + v])) : [{ mat: q.mat!, r: q.r, tone: q.tone, pts: at2.map(([u, v]): V => [u, v]) }];
+    add(z, list, onHead ? head : torso);
   }
 
   // ----- Weapon -----

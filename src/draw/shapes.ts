@@ -9,7 +9,7 @@ export interface Shape {
   r?: number | [number, number]; // stroke radius, or [start, end]
   hard?: boolean; // no curve smoothing
   jag?: number; // fur edge: spike length
-  tex?: 'fur' | 'hair' | 'grain';
+  tex?: 'fur' | 'hair' | 'grain' | 'net' | 'hide' | 'grass' | 'leaves';
   pivot?: V; // hair strands run away from this point
   faceOnly?: boolean; // hidden from behind
   tone?: number; // flat ramp index instead of shading
